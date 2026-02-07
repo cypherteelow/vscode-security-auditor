@@ -1,0 +1,129 @@
+# Change Log
+
+All notable changes to the "VSCode Security Auditor" extension will be documented in this file.
+
+## [0.1.0] - 2026-02-07
+
+### Initial Release
+
+#### Features
+
+- **Extension Discovery & Enumeration**
+  - Automatic detection of all installed VSCode extensions
+  - Comprehensive metadata collection
+  - Extension capability analysis
+  - Installation history tracking
+
+- **Static Code Analysis**
+  - Pattern-based code scanning for 40+ security patterns
+  - Detection of obfuscated or malicious code
+  - Suspicious API usage identification
+  - Dependency vulnerability checking
+  - Network endpoint analysis
+  - Credential access detection
+
+- **Risk Assessment**
+  - Comprehensive risk scoring (0-100)
+  - Five-tier risk classification (Safe, Low, Medium, High, Critical)
+  - Explainable risk analysis
+  - Confidence-weighted findings
+  - Publisher reputation consideration
+
+- **Runtime Monitoring**
+  - File system activity monitoring
+  - Terminal activity tracking
+  - Clipboard monitoring support
+  - Anomaly detection
+  - Suspicious behavior alerts
+
+- **AI Extension Monitoring**
+  - Detection of AI service integrations (OpenAI, Anthropic, etc.)
+  - Code transmission pattern analysis
+  - Data exfiltration to AI endpoints detection
+
+- **Security Findings**
+  - Detailed security finding reports
+  - Multi-category classification:
+    - Obfuscation
+    - Network Activity
+    - File Access
+    - Code Execution
+    - Credential Access
+    - AI Integration
+    - Malicious Patterns
+    - Telemetry
+  - Evidence and location information
+  - Actionable recommendations
+
+- **Reporting & Export**
+  - Generate comprehensive audit reports
+  - Export to JSON, Markdown, and HTML formats
+  - Executive summary generation
+  - Risk distribution visualization
+  - Top-risk extension identification
+
+- **Policy & Governance**
+  - Extension allow/block lists
+  - Risk-based policy enforcement
+  - Configurable risk thresholds
+  - Policy import/export
+  - Bulk policy management
+
+- **User Interface**
+  - Tree view in Explorer sidebar
+  - Risk-level grouping
+  - Publisher grouping
+  - Color-coded risk indicators
+  - Detailed extension drill-down
+  - Interactive commands
+
+- **Configuration Options**
+  - Auto-scan on startup
+  - Configurable scan intervals
+  - Risk threshold settings
+  - Runtime monitoring toggle
+  - AI monitoring toggle
+  - Alert configuration
+
+#### Commands
+
+- Scan All Extensions
+- Scan Specific Extension
+- Show Security Report
+- Export Report
+- Refresh Extension List
+- View Extension Details
+- Block Extension
+- Allow Extension
+- Open Settings
+
+#### Detection Patterns
+
+- **Obfuscation**: Base64, hex encoding, eval, string obfuscation
+- **Network**: HTTP requests, WebSockets, suspicious endpoints, hardcoded IPs
+- **File Access**: Sensitive file access, home directory access
+- **Execution**: Command execution, shell access
+- **Credentials**: Environment variables, secret storage, keychain
+- **AI**: OpenAI, Anthropic, code transmission
+- **Malicious**: Crypto mining, reverse shells, data exfiltration
+- **Telemetry**: Analytics, tracking services
+
+### Known Issues
+
+- Static analysis may produce false positives for legitimate minified code
+- Runtime monitoring has limited visibility into extension internals
+- Cannot automatically disable extensions (requires manual action)
+- Large extensions (>100 files) may take longer to scan
+
+### Future Enhancements
+
+- Machine learning-based anomaly detection
+- Integration with external threat intelligence feeds
+- Advanced behavioral analysis
+- Automatic extension sandboxing
+- Network traffic interception and analysis
+- Code similarity analysis
+- Extension reputation database
+- Team collaboration features
+- CI/CD integration
+- Enterprise policy synchronization

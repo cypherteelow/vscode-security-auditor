@@ -1,0 +1,45 @@
+MIT License
+
+Copyright (c) 2026 VSCode Security Auditor Contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+---
+
+DISCLAIMER:
+
+This security auditor tool is provided as-is to help identify potential security
+risks in VSCode extensions. It does not guarantee complete detection of all
+malicious behavior, and false positives may occur. Users should exercise their
+own judgment and perform additional due diligence when evaluating extensions.
+
+The authors and contributors of this software are not liable for any damages,
+data loss, security breaches, or other issues that may result from the use or
+misuse of this tool or from vulnerabilities in extensions that this tool fails
+to detect.
+
+Users are responsible for:
+- Reviewing and understanding scan results
+- Making informed decisions about extension usage
+- Maintaining security best practices
+- Complying with their organization's security policies
+- Taking appropriate action on security findings
+
+This tool should be used as part of a comprehensive security strategy, not as
+the sole means of ensuring extension security.

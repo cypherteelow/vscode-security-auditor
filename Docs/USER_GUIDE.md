@@ -1,0 +1,509 @@
+# User Guide - VSCode Security Auditor
+
+## Table of Contents
+
+1. [Getting Started](#getting-started)
+2. [Basic Usage](#basic-usage)
+3. [Understanding Results](#understanding-results)
+4. [Managing Extensions](#managing-extensions)
+5. [Configuration](#configuration)
+6. [Reports and Export](#reports-and-export)
+7. [Best Practices](#best-practices)
+8. [Troubleshooting](#troubleshooting)
+
+## Getting Started
+
+### Installation
+
+1. Open Visual Studio Code
+2. Click on Extensions icon in the sidebar (or press `Ctrl+Shift+X`)
+3. Search for "VSCode Security Auditor"
+4. Click "Install"
+5. Reload VSCode if prompted
+
+### First Scan
+
+After installation, the extension will:
+1. Activate automatically
+2. Show a welcome message
+3. Optionally auto-scan on startup (if enabled in settings)
+
+To perform your first manual scan:
+1. Press `Ctrl+Shift+P` (Windows/Linux) or `Cmd+Shift+P` (Mac)
+2. Type "Security Auditor: Scan All Extensions"
+3. Press Enter
+4. Wait for the scan to complete
+
+## Basic Usage
+
+### Security Auditor Panel
+
+The Security Auditor panel appears in the Explorer sidebar:
+
+```
+📁 EXPLORER
+  └── 🔒 SECURITY AUDITOR
+      ├── 🔴 CRITICAL (0)
+      ├── 🟠 HIGH (2)
+      ├── 🟡 MEDIUM (5)
+      ├── 🟢 LOW (8)
+      └── 🛡️ SAFE (25)
+```
+
+**Panel Features**:
+- **Risk grouping**: Extensions grouped by risk level
+- **Color coding**: Visual risk indicators
+- **Quick info**: Risk scores shown beside each extension
+- **Click to expand**: View extensions in each category
+- **Click extension**: View detailed security analysis
+
+### Available Commands
+
+Access all commands via Command Palette (`Ctrl+Shift+P`):
+
+#### Scanning Commands
+
+**1. Scan All Extensions**
+- Scans every installed extension
+- Takes 30 seconds to several minutes
+- Shows progress notification
+- Updates Security Auditor panel
+
+**2. Scan Specific Extension**
+- Select one extension from a list
+- Faster than scanning all
+- Useful for checking new installations
+
+**3. Refresh Extension List**
+- Refreshes the Security Auditor panel
+- Doesn't rescan, just updates UI
+
+#### Viewing Commands
+
+**4. Show Security Report**
+- Opens a comprehensive report in Markdown
+- Shows all scan results
+- Includes risk distribution
+- Lists top risks
+
+**5. View Extension Details**
+- Click any extension in the panel, or
+- Use command to select an extension
+- Shows detailed findings
+- Provides recommendations
+
+#### Management Commands
+
+**6. Block Extension**
+- Right-click extension in panel
+- Adds to blocklist
+- Shows warning when extension is active
+- Manual disable still required
+
+**7. Allow Extension**
+- Right-click extension in panel
+- Adds to allowlist
+- Bypasses risk scoring
+- Useful for trusted extensions
+
+**8. Export Report**
+- Choose format: JSON, Markdown, or HTML
+- Save to file system
+- Share with security team
+- Archive for compliance
+
+**9. Open Settings**
+- Quick access to Security Auditor settings
+- Configure scanning behavior
+- Set risk thresholds
+
+## Understanding Results
+
+### Risk Levels
+
+Each extension receives a risk level based on its risk score (0-100):
+
+#### 🛡️ SAFE (0-19)
+- **Meaning**: No significant security concerns detected
+- **Action**: Safe to use
+- **Example**: Simple theme extensions
+
+#### 🟢 LOW (20-39)
+- **Meaning**: Minor concerns, generally safe
+- **Action**: Safe to use, review findings
+- **Example**: Extensions with basic telemetry
+
+#### 🟡 MEDIUM (40-59)
+- **Meaning**: Moderate security concerns
+- **Action**: Review findings carefully
+- **Example**: Extensions with network activity
+
+#### 🟠 HIGH (60-79)
+- **Meaning**: Significant security concerns
+- **Action**: Careful review required, consider alternatives
+- **Example**: Extensions with file access + network activity
+
+#### 🔴 CRITICAL (80-100)
+- **Meaning**: Severe security risks detected
+- **Action**: Immediate action - disable extension
+- **Example**: Extensions with malicious patterns
+
+### Security Findings
+
+Each finding includes:
+
+**Severity**: Critical, High, Medium, Low, or Info
+
+**Category**: Type of security concern
+- Obfuscation
+- Network Activity
+- File Access
+- Code Execution
+- Credential Access
+- AI Integration
+- Malicious Pattern
+- Telemetry
+- Permissions
+- Unsafe Dependency
+
+**Title**: Brief description of the issue
+
+**Description**: Detailed explanation
+
+**Evidence**: What was detected (code patterns, files, etc.)
+
+**Location**: File and line number where found (if applicable)
+
+**Confidence**: How confident we are (0-100%)
+
+**Recommendation**: Suggested action
+
+### Example Finding
+
+```markdown
+#### Base64 Encoded Content
+
+- **Category:** obfuscation
+- **Description:** Base64 decoding detected - may be used to hide malicious code
+- **Evidence:** Found 3 occurrence(s) in out/extension.js
+- **Recommendation:** Review code for legitimate reasons for obfuscation
+- **Confidence:** 70%
+- **Location:** out/extension.js:145
+```
+
+**What this means**:
+- The extension uses base64 encoding
+- Could be legitimate (e.g., encoding images) or hiding malicious code
+- Found in 3 places in the extension.js file
+- 70% confidence this is worth investigating
+
+## Managing Extensions
+
+### Reviewing High-Risk Extensions
+
+When you find a high-risk extension:
+
+1. **View Details**: Click the extension in the panel
+2. **Read Findings**: Review each security finding
+3. **Assess Necessity**: Do you really need this extension?
+4. **Check Alternatives**: Look for safer alternatives
+5. **Make Decision**:
+   - **Keep**: Add to allowlist if you trust it
+   - **Remove**: Uninstall the extension
+   - **Block**: Add to blocklist to prevent accidental use
+
+### Allow/Block Lists
+
+**Allowlist** (Trusted Extensions):
+- Bypasses security scanning
+- Shows as "ALLOW: Extension is in allowlist"
+- Use for extensions you've vetted
+- Examples: Microsoft official extensions
+
+**Blocklist** (Forbidden Extensions):
+- Marked as blocked in scans
+- Shows warning if active
+- Manual disable still required
+- Use for known malicious extensions
+
+### Managing Lists
+
+**Add to Allowlist**:
+1. Right-click extension in panel
+2. Select "Allow Extension"
+3. Or edit settings: `securityAuditor.allowedExtensions`
+
+**Add to Blocklist**:
+1. Right-click extension in panel
+2. Select "Block Extension"
+3. Or edit settings: `securityAuditor.blockedExtensions`
+
+**Edit Lists in Settings**:
+```json
+{
+  "securityAuditor.allowedExtensions": [
+    "ms-vscode.cpptools",
+    "ms-python.python"
+  ],
+  "securityAuditor.blockedExtensions": [
+    "suspicious.extension"
+  ]
+}
+```
+
+## Configuration
+
+### Opening Settings
+
+1. `File > Preferences > Settings` (or `Ctrl+,`)
+2. Search for "Security Auditor"
+3. Or use command: "Security Auditor: Open Settings"
+
+### Key Settings
+
+#### Auto-Scan on Startup
+```json
+"securityAuditor.autoScanOnStartup": true
+```
+- Automatically scans extensions when VSCode starts
+- Recommended: `true` for continuous monitoring
+- Disable if startup performance is a concern
+
+#### Alert on High Risk
+```json
+"securityAuditor.alertOnHighRisk": true
+```
+- Shows notification for high/critical risk extensions
+- Recommended: `true` for immediate awareness
+- Disable if you find notifications disruptive
+
+#### Risk Threshold
+```json
+"securityAuditor.riskThreshold": "medium"
+```
+- Minimum risk level to trigger alerts
+- Options: `"low"`, `"medium"`, `"high"`, `"critical"`
+- Recommended: `"medium"` for balanced alerting
+
+#### Runtime Monitoring
+```json
+"securityAuditor.enableRuntimeMonitoring": true
+```
+- Monitors extension behavior at runtime
+- Detects suspicious file access, network activity
+- Recommended: `true` for comprehensive protection
+- Minimal performance impact
+
+#### AI Monitoring
+```json
+"securityAuditor.enableAIMonitoring": true
+```
+- Monitors AI-powered extensions
+- Detects code transmission to AI services
+- Recommended: `true` if you use AI extensions
+
+### Complete Configuration Example
+
+```json
+{
+  "securityAuditor.autoScanOnStartup": true,
+  "securityAuditor.scanInterval": 3600000,
+  "securityAuditor.riskThreshold": "medium",
+  "securityAuditor.enableRuntimeMonitoring": true,
+  "securityAuditor.enableAIMonitoring": true,
+  "securityAuditor.alertOnHighRisk": true,
+  "securityAuditor.allowedExtensions": [
+    "ms-vscode.cpptools",
+    "ms-python.python",
+    "github.copilot"
+  ],
+  "securityAuditor.blockedExtensions": []
+}
+```
+
+## Reports and Export
+
+### Viewing Reports
+
+**In-Editor Report**:
+1. Run "Security Auditor: Show Security Report"
+2. Markdown report opens in a new tab
+3. Shows comprehensive security overview
+4. Copy/paste or save as needed
+
+**Report Contents**:
+- Executive summary
+- Risk distribution table
+- Top 10 risky extensions
+- Detailed findings
+- Recommendations
+
+### Exporting Reports
+
+**Export Options**:
+1. Run "Security Auditor: Export Report"
+2. Choose format:
+   - **JSON**: Machine-readable, for automation
+   - **Markdown**: Human-readable, for documentation
+   - **HTML**: Formatted, for presentations
+
+**JSON Export** - Best for:
+- Automation and scripting
+- Integration with other tools
+- Programmatic analysis
+
+**Markdown Export** - Best for:
+- Documentation
+- GitHub/GitLab wikis
+- Technical reports
+
+**HTML Export** - Best for:
+- Executive presentations
+- Email reports
+- Offline viewing with formatting
+
+### Report Scheduling
+
+For automated regular reports:
+
+1. Enable auto-scan on startup
+2. Use VSCode tasks or external scheduler
+3. Export reports programmatically
+4. Archive for compliance
+
+## Best Practices
+
+### For Individual Developers
+
+1. **Scan regularly**: Run weekly scans
+2. **Review new extensions**: Scan immediately after installing
+3. **Keep allowlist updated**: Add trusted extensions
+4. **Investigate findings**: Don't ignore warnings
+5. **Stay informed**: Read security findings carefully
+
+### For Teams
+
+1. **Share policies**: Export and import allowlist/blocklist
+2. **Standardize settings**: Use workspace settings
+3. **Review together**: Discuss high-risk findings in team
+4. **Document decisions**: Track why extensions are allowed/blocked
+5. **Audit regularly**: Generate monthly reports
+
+### For Organizations
+
+1. **Establish policies**: Define risk tolerance levels
+2. **Centralize governance**: Maintain organization-wide lists
+3. **Monitor compliance**: Regular audit reports
+4. **Educate developers**: Train on security risks
+5. **Respond to incidents**: Have a process for handling high-risk findings
+
+### Security Hygiene
+
+- ✅ **DO**: Scan before installing extensions
+- ✅ **DO**: Review high-risk extensions immediately
+- ✅ **DO**: Use allowlist for trusted extensions
+- ✅ **DO**: Keep extensions updated
+- ✅ **DO**: Remove unused extensions
+
+- ❌ **DON'T**: Ignore critical risk warnings
+- ❌ **DON'T**: Install extensions from unknown publishers
+- ❌ **DON'T**: Disable security monitoring
+- ❌ **DON'T**: Share credentials through extensions
+- ❌ **DON'T**: Trust extensions blindly
+
+## Troubleshooting
+
+### Scan Takes Too Long
+
+**Problem**: Scanning takes over 5 minutes
+
+**Solutions**:
+- You may have many extensions (normal)
+- Large extensions take longer to scan
+- Ensure VSCode isn't under heavy load
+- Consider scanning specific extensions instead
+
+### False Positives
+
+**Problem**: Safe extension marked as high-risk
+
+**Reasons**:
+- Legitimate minified code triggers obfuscation detection
+- Common libraries flagged for network activity
+- Normal telemetry marked as suspicious
+
+**Solutions**:
+- Review findings carefully - read the evidence
+- Check extension source code if available
+- Add to allowlist if you trust it
+- Report false positive for pattern refinement
+
+### Extension Not Detected
+
+**Problem**: Newly installed extension not showing
+
+**Solutions**:
+- Run "Security Auditor: Refresh Extension List"
+- Reload VSCode window
+- Run a new scan
+- Check extension is actually installed and enabled
+
+### High Memory Usage
+
+**Problem**: VSCode using too much memory
+
+**Solutions**:
+- Clear scan cache (reload window)
+- Disable runtime monitoring temporarily
+- Reduce scan frequency
+- Scan smaller batches
+
+### Settings Not Saving
+
+**Problem**: Configuration changes don't persist
+
+**Solutions**:
+- Check you're editing User settings (not Workspace)
+- Verify JSON syntax is correct
+- Reload VSCode window
+- Check file permissions for settings.json
+
+### Can't Block Extension
+
+**Problem**: Extension still active after blocking
+
+**Note**: The Security Auditor can only flag and warn about blocked extensions. You must manually disable or uninstall the extension:
+
+1. Go to Extensions panel
+2. Find the extension
+3. Click "Disable" or "Uninstall"
+
+## FAQ
+
+**Q: Does this extension send data externally?**
+A: No, all scanning is performed locally. No data is transmitted.
+
+**Q: Will this slow down VSCode?**
+A: Minimal impact. Scanning is background process. Runtime monitoring uses <1% CPU.
+
+**Q: Can it automatically disable malicious extensions?**
+A: No, for safety reasons. It alerts you to take manual action.
+
+**Q: How often should I scan?**
+A: Weekly, or immediately after installing new extensions.
+
+**Q: Are builtin extensions safe?**
+A: Generally yes, but they're still scanned with reduced risk weighting.
+
+**Q: What about extensions from Microsoft?**
+A: Trusted publishers get risk reduction, but are still scanned.
+
+**Q: Can I trust the risk scores?**
+A: Use as guidance, not absolute truth. Review findings yourself.
+
+**Q: How do I report a false positive?**
+A: Document the finding and extension details for issue tracking.
+
+---
+
+For more technical details, see [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md).

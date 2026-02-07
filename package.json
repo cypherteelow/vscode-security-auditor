@@ -1,0 +1,159 @@
+{
+  "name": "vscode-security-auditor",
+  "displayName": "VSCode Security Auditor",
+  "description": "Security scanner and monitor for VSCode extensions - detects malicious behavior, monitors runtime activity, and enforces security policies",
+  "version": "0.1.0",
+  "publisher": "security-tools",
+  "icon": "media/security-icon.png",
+  "engines": {
+    "vscode": "^1.85.0"
+  },
+  "categories": [
+    "Other",
+    "Programming Languages"
+  ],
+  "keywords": [
+    "security",
+    "extension scanner",
+    "malware detection",
+    "security audit",
+    "governance"
+  ],
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "vscode-security-auditor.scanAllExtensions",
+        "title": "Security Auditor: Scan All Extensions"
+      },
+      {
+        "command": "vscode-security-auditor.scanExtension",
+        "title": "Security Auditor: Scan Specific Extension"
+      },
+      {
+        "command": "vscode-security-auditor.showReport",
+        "title": "Security Auditor: Show Security Report"
+      },
+      {
+        "command": "vscode-security-auditor.exportReport",
+        "title": "Security Auditor: Export Report"
+      },
+      {
+        "command": "vscode-security-auditor.refreshExtensions",
+        "title": "Security Auditor: Refresh Extension List"
+      },
+      {
+        "command": "vscode-security-auditor.viewExtensionDetails",
+        "title": "Security Auditor: View Extension Details"
+      },
+      {
+        "command": "vscode-security-auditor.blockExtension",
+        "title": "Security Auditor: Block Extension"
+      },
+      {
+        "command": "vscode-security-auditor.allowExtension",
+        "title": "Security Auditor: Allow Extension"
+      },
+      {
+        "command": "vscode-security-auditor.openSettings",
+        "title": "Security Auditor: Open Settings"
+      }
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "securityAuditorPanel",
+          "title": "Security Auditor",
+          "icon": "media/security-icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "securityAuditorPanel": [
+        {
+          "id": "commandPaletteView",
+          "name": "Commands"
+        },
+        {
+          "id": "securityAuditorView",
+          "name": "Scan Results"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "securityAuditorView",
+        "contents": "No extensions scanned yet.\n[Scan All Extensions](command:vscode-security-auditor.scanAllExtensions)"
+      }
+    ],
+    "configuration": {
+      "title": "VSCode Security Auditor",
+      "properties": {
+        "securityAuditor.autoScanOnStartup": {
+          "type": "boolean",
+          "default": true,
+          "description": "Automatically scan extensions when VS Code starts"
+        },
+        "securityAuditor.scanInterval": {
+          "type": "number",
+          "default": 3600000,
+          "description": "Interval for automatic rescanning (in milliseconds)"
+        },
+        "securityAuditor.riskThreshold": {
+          "type": "string",
+          "enum": ["low", "medium", "high", "critical"],
+          "default": "medium",
+          "description": "Minimum risk level to trigger alerts"
+        },
+        "securityAuditor.enableRuntimeMonitoring": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable runtime behavioral monitoring"
+        },
+        "securityAuditor.blockedExtensions": {
+          "type": "array",
+          "default": [],
+          "description": "List of extension IDs that are blocked"
+        },
+        "securityAuditor.allowedExtensions": {
+          "type": "array",
+          "default": [],
+          "description": "List of extension IDs that are explicitly allowed"
+        },
+        "securityAuditor.enableAIMonitoring": {
+          "type": "boolean",
+          "default": true,
+          "description": "Monitor AI-powered extensions for data transmission"
+        },
+        "securityAuditor.alertOnHighRisk": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show notifications for high-risk extensions"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run compile",
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./",
+    "pretest": "npm run compile",
+    "lint": "eslint src --ext ts"
+  },
+  "devDependencies": {
+    "@types/glob": "^8.1.0",
+    "@types/node": "^20.10.0",
+    "@types/vscode": "^1.85.0",
+    "@typescript-eslint/eslint-plugin": "^6.15.0",
+    "@typescript-eslint/parser": "^6.15.0",
+    "eslint": "^8.56.0",
+    "glob": "^10.3.10",
+    "typescript": "^5.3.3"
+  },
+  "dependencies": {
+    "semver": "^7.5.4"
+  }
+}
