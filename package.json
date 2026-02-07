@@ -7,12 +7,12 @@
   "icon": "media/security-icon.png",
   "repository": {
     "type": "git",
-    "url": "https://github.com/YOUR_USERNAME/vscode-security-auditor.git"
+    "url": "https://github.com/cypherteelow/vscode-security-auditor.git"
   },
   "bugs": {
-    "url": "https://github.com/YOUR_USERNAME/vscode-security-auditor/issues"
+    "url": "https://github.com/cypherteelow/vscode-security-auditor/issues"
   },
-  "homepage": "https://github.com/YOUR_USERNAME/vscode-security-auditor#readme",
+  "homepage": "https://github.com/cypherteelow/vscode-security-auditor#readme",
   "engines": {
     "vscode": "^1.85.0"
   },
