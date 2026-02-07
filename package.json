@@ -5,6 +5,14 @@
   "version": "0.1.0",
   "publisher": "security-tools",
   "icon": "media/security-icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/YOUR_USERNAME/vscode-security-auditor.git"
+  },
+  "bugs": {
+    "url": "https://github.com/YOUR_USERNAME/vscode-security-auditor/issues"
+  },
+  "homepage": "https://github.com/YOUR_USERNAME/vscode-security-auditor#readme",
   "engines": {
     "vscode": "^1.85.0"
   },
