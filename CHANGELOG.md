@@ -24,7 +24,7 @@ All notable changes to the "VSCode Security Auditor" extension will be documente
 ### Notes
 
 - For full release detail, see:
-  - `Docs/Beylim Extension Auditor - Release Notes.md`
+  - `BSA Release Notes V0.2.md`
 
 ## [0.1.0] - 2026-02-07
 

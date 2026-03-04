@@ -1,4 +1,4 @@
-# Beylim Extension Auditor - Release Notes
+# BSA Release Notes V0.2
 
 **Release Date:** 2026-03-03  
 **Commit:** `79af3d0`  
