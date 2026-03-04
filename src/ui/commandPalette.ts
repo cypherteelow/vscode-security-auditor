@@ -10,17 +10,17 @@ export interface CommandItem {
 
 const AVAILABLE_COMMANDS: CommandItem[] = [
   {
+    command: 'vscode-security-auditor.openDashboard',
+    title: 'Open Security Dashboard',
+    description: 'Focus the Security Auditor sidebar panel',
+    icon: 'shield',
+    category: 'Navigation'
+  },
+  {
     command: 'vscode-security-auditor.scanAllExtensions',
     title: 'Scan All Extensions',
     description: 'Perform security scan on all installed extensions',
     icon: 'scanner',
-    category: 'Scanning'
-  },
-  {
-    command: 'vscode-security-auditor.scanExtension',
-    title: 'Scan Specific Extension',
-    description: 'Scan a single extension for security vulnerabilities',
-    icon: 'search',
     category: 'Scanning'
   },
   {
@@ -31,45 +31,24 @@ const AVAILABLE_COMMANDS: CommandItem[] = [
     category: 'Reports'
   },
   {
-    command: 'vscode-security-auditor.exportReport',
-    title: 'Export Report',
-    description: 'Export security report in JSON, Markdown, or HTML format',
-    icon: 'save',
+    command: 'vscode-security-auditor.showExecutiveView',
+    title: 'Show Executive View',
+    description: 'Open a one-page summary for security and leadership reviews',
+    icon: 'preview',
     category: 'Reports'
   },
   {
-    command: 'vscode-security-auditor.refreshExtensions',
-    title: 'Refresh Extension List',
-    description: 'Refresh the list of installed extensions',
-    icon: 'refresh',
-    category: 'Management'
+    command: 'vscode-security-auditor.exportExecutiveView',
+    title: 'Export Executive View',
+    description: 'Save the one-page executive summary as Markdown',
+    icon: 'export',
+    category: 'Reports'
   },
   {
-    command: 'vscode-security-auditor.viewExtensionDetails',
-    title: 'View Extension Details',
-    description: 'View detailed security information about an extension',
-    icon: 'info',
-    category: 'Details'
-  },
-  {
-    command: 'vscode-security-auditor.blockExtension',
-    title: 'Block Extension',
-    description: 'Add an extension to the blocklist',
-    icon: 'stop',
-    category: 'Policy'
-  },
-  {
-    command: 'vscode-security-auditor.allowExtension',
-    title: 'Allow Extension',
-    description: 'Add an extension to the allowlist',
-    icon: 'pass',
-    category: 'Policy'
-  },
-  {
-    command: 'vscode-security-auditor.openSettings',
-    title: 'Open Settings',
-    description: 'Configure Security Auditor settings and preferences',
-    icon: 'settings',
+    command: 'vscode-security-auditor.verifySettings',
+    title: 'Verify Settings Effectiveness',
+    description: 'Show runtime proof that configuration toggles are affecting scanner behavior',
+    icon: 'beaker',
     category: 'Configuration'
   }
 ];
@@ -106,22 +85,7 @@ export class CommandPaletteProvider implements vscode.TreeDataProvider<CommandPa
   private _onDidChangeTreeData = new vscode.EventEmitter<CommandPaletteItem | undefined | null | void>();
   readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 
-  private categories: Map<string, CommandItem[]> = new Map();
-
-  constructor() {
-    this.organizeCommandsByCategory();
-  }
-
-  private organizeCommandsByCategory(): void {
-    this.categories.clear();
-    
-    for (const cmd of AVAILABLE_COMMANDS) {
-      if (!this.categories.has(cmd.category)) {
-        this.categories.set(cmd.category, []);
-      }
-      this.categories.get(cmd.category)!.push(cmd);
-    }
-  }
+  constructor() {}
 
   getTreeItem(element: CommandPaletteItem): vscode.TreeItem {
     return element;
@@ -129,28 +93,12 @@ export class CommandPaletteProvider implements vscode.TreeDataProvider<CommandPa
 
   getChildren(element?: CommandPaletteItem): Thenable<CommandPaletteItem[]> {
     if (!element) {
-      // Root level - show categories
-      const categoryItems: CommandPaletteItem[] = [];
-      
-      this.categories.forEach((commands, category) => {
-        const categoryCmd: CommandItem = {
-          command: '',
-          title: '',
-          description: '',
-          icon: '',
-          category: category
-        };
-        categoryItems.push(new CommandPaletteItem(categoryCmd, true));
-      });
-
-      return Promise.resolve(categoryItems);
-    } else {
-      // Show commands in category
-      const categoryLabel = typeof element.label === 'string' ? element.label : '';
-      const commands = this.categories.get(categoryLabel) || [];
+      // Root level - show direct actions for one-click access
       return Promise.resolve(
-        commands.map(cmd => new CommandPaletteItem(cmd, false))
+        AVAILABLE_COMMANDS.map(cmd => new CommandPaletteItem(cmd, false))
       );
+    } else {
+      return Promise.resolve([]);
     }
   }
 

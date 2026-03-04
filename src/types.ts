@@ -13,19 +13,49 @@ export interface ExtensionInfo {
   riskScore?: number;
   riskLevel?: RiskLevel;
   findings?: SecurityFinding[];
+  communityReputation?: CommunityReputation;
+  communitySignals?: CommunityReputation[];
+}
+
+export interface CommunityReputation {
+  source: 'vscode-marketplace' | 'github';
+  marketplaceFound?: boolean;
+  repositoryFound?: boolean;
+  installs?: number;
+  averageRating?: number;
+  ratingCount?: number;
+  latestVersion?: string;
+  installedVersion?: string;
+  updateAvailable?: boolean;
+  stars?: number;
+  openIssues?: number;
+  archived?: boolean;
+  repositoryUrl?: string;
+  sentiment: 'positive' | 'mixed' | 'caution' | 'unknown';
+  summary: string;
 }
 
 export interface SecurityFinding {
   id: string;
   severity: Severity;
   category: FindingCategory;
+  findingType?: FindingType;
   title: string;
   description: string;
   evidence: string;
   recommendation: string;
   cwe?: string;
+  cveId?: string;
   location?: CodeLocation;
   confidence: number;
+}
+
+export enum FindingType {
+  BEHAVIORAL = 'behavioral',
+  OVER_PRIVILEGED = 'over-privileged',
+  VULNERABILITY = 'vulnerability',
+  CVE = 'cve',
+  REPUTATION = 'reputation'
 }
 
 export interface CodeLocation {
@@ -63,7 +93,8 @@ export enum FindingCategory {
   UNSAFE_DEPENDENCY = 'unsafe-dependency',
   PERMISSIONS = 'permissions',
   TELEMETRY = 'telemetry',
-  MALICIOUS_PATTERN = 'malicious-pattern'
+  MALICIOUS_PATTERN = 'malicious-pattern',
+  REPUTATION = 'reputation'
 }
 
 export interface ScanResult {

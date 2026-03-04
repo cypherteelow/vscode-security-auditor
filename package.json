@@ -46,8 +46,16 @@
         "title": "Security Auditor: Show Security Report"
       },
       {
+        "command": "vscode-security-auditor.showExecutiveView",
+        "title": "Security Auditor: Show Executive View"
+      },
+      {
         "command": "vscode-security-auditor.exportReport",
         "title": "Security Auditor: Export Report"
+      },
+      {
+        "command": "vscode-security-auditor.exportExecutiveView",
+        "title": "Security Auditor: Export Executive View"
       },
       {
         "command": "vscode-security-auditor.refreshExtensions",
@@ -68,6 +76,26 @@
       {
         "command": "vscode-security-auditor.openSettings",
         "title": "Security Auditor: Open Settings"
+      },
+      {
+        "command": "vscode-security-auditor.openDashboard",
+        "title": "Security Auditor: Open Dashboard"
+      },
+      {
+        "command": "vscode-security-auditor.manageAllowList",
+        "title": "Security Auditor: Manage Allowlist"
+      },
+      {
+        "command": "vscode-security-auditor.manageBlockList",
+        "title": "Security Auditor: Manage Blocklist"
+      },
+      {
+        "command": "vscode-security-auditor.explainScanModel",
+        "title": "Security Auditor: How Scanning Works"
+      },
+      {
+        "command": "vscode-security-auditor.verifySettings",
+        "title": "Security Auditor: Verify Settings Effectiveness"
       }
     ],
     "viewsContainers": {
@@ -75,74 +103,143 @@
         {
           "id": "securityAuditorPanel",
           "title": "Security Auditor",
-          "icon": "media/security-icon.svg"
+          "icon": "media/Beylim_Security_Audit.svg"
         }
       ]
     },
     "views": {
       "securityAuditorPanel": [
         {
-          "id": "commandPaletteView",
-          "name": "Commands"
+          "id": "securityDashboardView",
+          "name": "Dashboard"
         },
         {
           "id": "securityAuditorView",
           "name": "Scan Results"
+        },
+        {
+          "id": "commandPaletteView",
+          "name": "Quick Actions"
         }
       ]
     },
     "viewsWelcome": [
       {
         "view": "securityAuditorView",
-        "contents": "No extensions scanned yet.\n[Scan All Extensions](command:vscode-security-auditor.scanAllExtensions)"
+        "contents": "No extensions scanned yet.\nUse Quick Actions above to start a scan."
+      },
+      {
+        "view": "commandPaletteView",
+        "contents": "Quick Actions for Security Auditor.\n[Open Dashboard](command:vscode-security-auditor.openDashboard) · [Scan All Extensions](command:vscode-security-auditor.scanAllExtensions)"
+        },
+        {
+          "view": "securityDashboardView",
+          "contents": "Security Dashboard\n[Start Scan](command:vscode-security-auditor.scanAllExtensions)\n[Open Security Settings](command:vscode-security-auditor.openSettings)\n[Manage Allowlist](command:vscode-security-auditor.manageAllowList)\n[Manage Blocklist](command:vscode-security-auditor.manageBlockList)\n[Verify Settings Effectiveness](command:vscode-security-auditor.verifySettings)"
       }
     ],
-    "configuration": {
-      "title": "VSCode Security Auditor",
-      "properties": {
-        "securityAuditor.autoScanOnStartup": {
-          "type": "boolean",
-          "default": true,
-          "description": "Automatically scan extensions when VS Code starts"
+    "menus": {
+      "view/item/context": [
+        {
+          "command": "vscode-security-auditor.viewExtensionDetails",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "inline@1"
         },
-        "securityAuditor.scanInterval": {
-          "type": "number",
-          "default": 3600000,
-          "description": "Interval for automatic rescanning (in milliseconds)"
+        {
+          "command": "vscode-security-auditor.blockExtension",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "inline@2"
         },
-        "securityAuditor.riskThreshold": {
-          "type": "string",
-          "enum": ["low", "medium", "high", "critical"],
-          "default": "medium",
-          "description": "Minimum risk level to trigger alerts"
-        },
-        "securityAuditor.enableRuntimeMonitoring": {
-          "type": "boolean",
-          "default": true,
-          "description": "Enable runtime behavioral monitoring"
-        },
-        "securityAuditor.blockedExtensions": {
-          "type": "array",
-          "default": [],
-          "description": "List of extension IDs that are blocked"
-        },
-        "securityAuditor.allowedExtensions": {
-          "type": "array",
-          "default": [],
-          "description": "List of extension IDs that are explicitly allowed"
-        },
-        "securityAuditor.enableAIMonitoring": {
-          "type": "boolean",
-          "default": true,
-          "description": "Monitor AI-powered extensions for data transmission"
-        },
-        "securityAuditor.alertOnHighRisk": {
-          "type": "boolean",
-          "default": true,
-          "description": "Show notifications for high-risk extensions"
+        {
+          "command": "vscode-security-auditor.allowExtension",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "inline@3"
+        }
+      ]
+    },
+    "configuration": [
+      {
+        "title": "VSCode Security Auditor - General",
+        "properties": {
+          "securityAuditor.autoScanOnStartup": {
+            "type": "boolean",
+            "default": true,
+            "description": "Automatically scan extensions when VS Code starts"
+          },
+          "securityAuditor.scanInterval": {
+            "type": "number",
+            "default": 3600000,
+            "description": "Interval for automatic rescanning (in milliseconds)"
+          },
+          "securityAuditor.riskThreshold": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "default": "medium",
+            "description": "Minimum risk level to trigger alerts"
+          },
+          "securityAuditor.alertOnHighRisk": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show notifications for high-risk extensions"
+          }
+        }
+      },
+      {
+        "title": "VSCode Security Auditor - Monitoring",
+        "properties": {
+          "securityAuditor.enableRuntimeMonitoring": {
+            "type": "boolean",
+            "default": true,
+            "description": "Enable runtime behavioral monitoring"
+          },
+          "securityAuditor.enableAIMonitoring": {
+            "type": "boolean",
+            "default": true,
+            "description": "Monitor AI-powered extensions for data transmission"
+          },
+          "securityAuditor.enableLiveCveChecks": {
+            "type": "boolean",
+            "default": true,
+            "description": "Use OSV online database for live CVE checks on dependencies"
+          },
+          "securityAuditor.enableOnlineReputation": {
+            "type": "boolean",
+            "default": true,
+            "description": "Query VS Code Marketplace for community trust signals"
+          },
+          "securityAuditor.enableGitHubReputation": {
+            "type": "boolean",
+            "default": true,
+            "description": "Use GitHub repository activity as an additional community signal when available"
+          }
+        }
+      },
+      {
+        "title": "VSCode Security Auditor - Trust",
+        "properties": {
+          "securityAuditor.trustedVendorSensitivity": {
+            "type": "string",
+            "enum": ["strict", "normal", "lenient"],
+            "default": "normal",
+            "description": "How strongly trusted vendors reduce risk scoring (strict = less trust reduction, lenient = more trust reduction)"
+          }
+        }
+      },
+      {
+        "title": "VSCode Security Auditor - Policy",
+        "properties": {
+          "securityAuditor.allowedExtensions": {
+            "type": "array",
+            "default": [],
+            "description": "Allowed extension IDs. You can manage this from the dashboard Manage Allowlist command."
+          },
+          "securityAuditor.blockedExtensions": {
+            "type": "array",
+            "default": [],
+            "description": "Blocked extension IDs. You can manage this from the dashboard Manage Blocklist command."
+          }
         }
       }
-    }
+    ]
   },
   "scripts": {
     "vscode:prepublish": "npm run compile",

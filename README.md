@@ -44,6 +44,7 @@ VSCode extensions operate with significant access to your workspace, files, cred
 ### 📈 Reporting & Visibility
 - Generate comprehensive audit reports
 - Export reports in JSON, Markdown, or HTML formats
+- Generate and export a one-page executive security view in Markdown
 - View detailed security findings
 - Track findings by severity and category
 - Executive summary generation
@@ -79,13 +80,43 @@ Access all commands via Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`):
 
 - **Security Auditor: Scan All Extensions** - Scan all installed extensions
 - **Security Auditor: Scan Specific Extension** - Scan a single extension
+- **Security Auditor: Open Dashboard** - Focus the Security Auditor sidebar UI
 - **Security Auditor: Show Security Report** - View comprehensive security report
+- **Security Auditor: Show Executive View** - Open one-page executive security summary
 - **Security Auditor: Export Report** - Export report in multiple formats
+- **Security Auditor: Export Executive View** - Save one-page executive security summary as Markdown
 - **Security Auditor: Refresh Extension List** - Refresh the extension list
 - **Security Auditor: View Extension Details** - View detailed security analysis
 - **Security Auditor: Block Extension** - Add extension to blocklist
 - **Security Auditor: Allow Extension** - Add extension to allowlist
+- **Security Auditor: Manage Allowlist** - View current allowlisted extensions and add/remove entries interactively
+- **Security Auditor: Manage Blocklist** - View current blocklisted extensions and add/remove entries interactively
+- **Security Auditor: How Scanning Works** - Explain CVEs vs vulnerabilities vs over-privileged findings
+- **Security Auditor: Verify Settings Effectiveness** - Open a runtime evidence report proving settings behavior from the latest scan
 - **Security Auditor: Open Settings** - Open Security Auditor settings
+
+## 🧭 What the Scanner Checks
+
+Security Auditor classifies findings into four clear types:
+
+- **Known CVEs**: Dependency version matches a known vulnerable range with a CVE identifier.
+- **Vulnerabilities**: Risky dependency/security issues that may not have a CVE identifier.
+- **Over-Privileged**: Broad capabilities (for example always-active extension, terminal/debugger access).
+- **Behavioral/Suspicious Patterns**: Obfuscation, suspicious execution, credential access, or potential exfiltration indicators.
+
+### Trusted Vendor Handling
+
+- Extensions from trusted vendors and built-in extensions receive a trust adjustment to reduce false positives.
+- Trusted status does **not** suppress known CVE findings.
+- Risk score remains a prioritization signal; findings should be reviewed in context.
+
+## 🔄 Live Intelligence (How Data Stays Current)
+
+- **Live CVEs:** During each scan, dependency versions are checked against live OSV advisories.
+- **Community Signals:** During each scan, Marketplace and (optionally) GitHub metadata are refreshed.
+- **Version Freshness:** Installed extension version is compared with latest Marketplace version when available.
+- **Built-in Extensions:** Some built-in VS Code components may not have Marketplace listings; this is expected.
+- **Important:** Community and popularity signals are supporting context, not proof of safety.
 
 ## ⚙️ Configuration
 
@@ -105,7 +136,10 @@ Configure the extension via VSCode settings (`File > Preferences > Settings` or 
   "securityAuditor.riskThreshold": "medium",
   
   // Show notifications for high-risk extensions
-  "securityAuditor.alertOnHighRisk": true
+  "securityAuditor.alertOnHighRisk": true,
+
+  // Trusted vendor sensitivity: strict | normal | lenient
+  "securityAuditor.trustedVendorSensitivity": "normal"
 }
 ```
 
@@ -117,7 +151,16 @@ Configure the extension via VSCode settings (`File > Preferences > Settings` or 
   "securityAuditor.enableRuntimeMonitoring": true,
   
   // Monitor AI-powered extensions
-  "securityAuditor.enableAIMonitoring": true
+  "securityAuditor.enableAIMonitoring": true,
+
+  // Query OSV.dev for live dependency CVEs
+  "securityAuditor.enableLiveCveChecks": true,
+
+  // Query VS Code Marketplace for community trust signals
+  "securityAuditor.enableOnlineReputation": true,
+
+  // Include GitHub repository activity signal when repository URL is available
+  "securityAuditor.enableGitHubReputation": true
 }
 ```
 
@@ -141,6 +184,8 @@ Configure the extension via VSCode settings (`File > Preferences > Settings` or 
 ## 🎯 Risk Levels
 
 Extensions are classified into five risk levels:
+
+Risk levels are based on finding drivers (for example CVEs, over-privileged permissions, vulnerabilities, and behavioral indicators), not only a single severity label.
 
 | Risk Level | Score Range | Description |
 |------------|-------------|-------------|

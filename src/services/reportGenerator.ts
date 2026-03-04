@@ -1,7 +1,7 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { AuditReport, ExtensionInfo, RiskLevel, SecurityFinding, ScanResult } from '../types';
+import { AuditReport, ExtensionInfo, RiskLevel, SecurityFinding, ScanResult, FindingType } from '../types';
 
 /**
  * Service for generating security audit reports
@@ -140,10 +140,116 @@ export class ReportGeneratorService {
     const totalFindings = report.findings.length;
     const criticalFindings = report.findings.filter(f => f.severity === 'critical').length;
     const highFindings = report.findings.filter(f => f.severity === 'high').length;
+    const cveFindings = report.findings.filter(f => f.findingType === FindingType.CVE || Boolean(f.cveId)).length;
+    const vulnerabilityFindings = report.findings.filter(f => f.findingType === FindingType.VULNERABILITY).length;
+    const overPrivilegedFindings = report.findings.filter(f => f.findingType === FindingType.OVER_PRIVILEGED).length;
+    const behavioralFindings = report.findings.filter(f => !f.findingType || f.findingType === FindingType.BEHAVIORAL).length;
     
     md += `- **Total Findings:** ${totalFindings}\n`;
     md += `- **Critical Findings:** ${criticalFindings}\n`;
     md += `- **High Severity Findings:** ${highFindings}\n`;
+    md += `- **Known CVEs:** ${cveFindings}\n`;
+    md += `- **Vulnerabilities:** ${vulnerabilityFindings}\n`;
+    md += `- **Over-Privileged Findings:** ${overPrivilegedFindings}\n`;
+    md += `- **Behavioral Findings:** ${behavioralFindings}\n`;
+
+    return md;
+  }
+
+  /**
+   * Generate one-page executive view markdown
+   */
+  public generateExecutiveViewMarkdown(scanResults: ScanResult[]): string {
+    const generatedAt = new Date();
+    const totalExtensions = scanResults.length;
+    const critical = scanResults.filter(r => r.riskLevel === RiskLevel.CRITICAL).length;
+    const high = scanResults.filter(r => r.riskLevel === RiskLevel.HIGH).length;
+    const medium = scanResults.filter(r => r.riskLevel === RiskLevel.MEDIUM).length;
+
+    const cveFindings = scanResults.reduce(
+      (count, result) => count + result.findings.filter(f => f.findingType === FindingType.CVE || Boolean(f.cveId)).length,
+      0
+    );
+
+    const updateGaps = scanResults
+      .map(result => {
+        const marketSignal = result.extensionInfo.communitySignals?.find(signal => signal.source === 'vscode-marketplace');
+        return {
+          result,
+          marketSignal
+        };
+      })
+      .filter(item => item.marketSignal?.updateAvailable);
+
+    const topRisks = [...scanResults]
+      .sort((a, b) => b.riskScore - a.riskScore)
+      .slice(0, 5);
+
+    const config = vscode.workspace.getConfiguration('securityAuditor');
+    const allowList = config.get<string[]>('allowedExtensions') || [];
+    const blockList = config.get<string[]>('blockedExtensions') || [];
+    const riskThreshold = config.get<string>('riskThreshold', 'medium');
+    const trustedVendorSensitivity = config.get<string>('trustedVendorSensitivity', 'normal');
+    const enableLiveCveChecks = config.get<boolean>('enableLiveCveChecks', true);
+    const enableOnlineReputation = config.get<boolean>('enableOnlineReputation', true);
+    const enableGitHubReputation = config.get<boolean>('enableGitHubReputation', true);
+
+    let md = '# Security Auditor Executive View\n\n';
+    md += `**Generated:** ${generatedAt.toLocaleString()}  \n`;
+    md += `**Scope:** ${totalExtensions} installed extensions scanned\n\n`;
+
+    md += '## Executive Snapshot\n\n';
+    md += `- **Critical Risk Extensions:** ${critical}\n`;
+    md += `- **High Risk Extensions:** ${high}\n`;
+    md += `- **Medium Risk Extensions:** ${medium}\n`;
+    md += `- **Known CVE Findings:** ${cveFindings}\n`;
+    md += `- **Extensions Behind Latest Version:** ${updateGaps.length}\n\n`;
+
+    md += '## Policy Posture\n\n';
+    md += `- **Risk Threshold Policy:** ${riskThreshold}\n`;
+    md += `- **Allowlist Count:** ${allowList.length}\n`;
+    md += `- **Blocklist Count:** ${blockList.length}\n`;
+    md += `- **Live CVE Intelligence:** ${enableLiveCveChecks ? 'Enabled' : 'Disabled'}\n`;
+    md += `- **Marketplace Intelligence:** ${enableOnlineReputation ? 'Enabled' : 'Disabled'}\n`;
+    md += `- **GitHub Intelligence:** ${enableGitHubReputation ? 'Enabled' : 'Disabled'}\n`;
+    md += `- **Trusted Vendor Sensitivity:** ${trustedVendorSensitivity}\n\n`;
+
+    md += '## Highest-Risk Extensions\n\n';
+    md += '| Extension | Publisher | Risk Score | CVEs | Update Gap |\n';
+    md += '|---|---|---:|---:|---|\n';
+    for (const result of topRisks) {
+      const cveCount = result.findings.filter(f => f.findingType === FindingType.CVE || Boolean(f.cveId)).length;
+      const marketSignal = result.extensionInfo.communitySignals?.find(signal => signal.source === 'vscode-marketplace');
+      const updateGap = marketSignal?.updateAvailable
+        ? `${marketSignal.installedVersion || '?'} → ${marketSignal.latestVersion || '?'}`
+        : 'No';
+      md += `| ${result.extensionInfo.displayName} | ${result.extensionInfo.publisher} | ${result.riskScore}/100 | ${cveCount} | ${updateGap} |\n`;
+    }
+    md += '\n';
+
+    md += '## Update Gaps\n\n';
+    if (updateGaps.length === 0) {
+      md += '- No update gaps detected from Marketplace signals.\n\n';
+    } else {
+      for (const item of updateGaps.slice(0, 10)) {
+        const signal = item.marketSignal;
+        md += `- ${item.result.extensionInfo.displayName}: ${signal?.installedVersion || '?'} → ${signal?.latestVersion || '?'}\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Recommended Actions (Next 7 Days)\n\n';
+    if (critical > 0) {
+      md += '- **Immediate:** Triage and decide on containment for all Critical-risk extensions.\n';
+    }
+    if (high > 0) {
+      md += '- **Priority:** Review business necessity and mitigation plan for High-risk extensions.\n';
+    }
+    if (updateGaps.length > 0) {
+      md += '- **Hygiene:** Plan controlled updates for extensions behind latest secure versions.\n';
+    }
+    md += '- **Governance:** Expand allowlist coverage to approved extensions used by development teams.\n';
+    md += '- **Monitoring:** Keep live CVE and online intelligence enabled for continuous visibility.\n';
 
     return md;
   }
@@ -343,6 +449,32 @@ export class ReportGeneratorService {
 
     if (uri) {
       fs.writeFileSync(uri.fsPath, content, 'utf-8');
+      return uri.fsPath;
+    }
+
+    return undefined;
+  }
+
+  /**
+   * Save executive view markdown to file
+   */
+  public async saveExecutiveViewMarkdown(markdown: string): Promise<string | undefined> {
+    const defaultUri = vscode.Uri.file(
+      path.join(
+        vscode.workspace.workspaceFolders?.[0]?.uri.fsPath || '',
+        `security-executive-view-${Date.now()}.md`
+      )
+    );
+
+    const uri = await vscode.window.showSaveDialog({
+      defaultUri,
+      filters: {
+        Markdown: ['md']
+      }
+    });
+
+    if (uri) {
+      fs.writeFileSync(uri.fsPath, markdown, 'utf-8');
       return uri.fsPath;
     }
 

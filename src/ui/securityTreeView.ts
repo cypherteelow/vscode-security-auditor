@@ -1,5 +1,5 @@
 import * as vscode from 'vscode';
-import { ExtensionInfo, RiskLevel, ScanResult } from '../types';
+import { CommunityReputation, ExtensionInfo, FindingCategory, FindingType, RiskLevel, ScanResult, SecurityFinding } from '../types';
 
 export class SecurityTreeItem extends vscode.TreeItem {
   constructor(
@@ -40,6 +40,24 @@ export class SecurityTreeItem extends vscode.TreeItem {
     if (this.extensionInfo.riskLevel) {
       md.appendMarkdown(`- **Risk Level:** ${this.extensionInfo.riskLevel.toUpperCase()}\n`);
       md.appendMarkdown(`- **Risk Score:** ${this.extensionInfo.riskScore}/100\n`);
+
+      const drivers = this.getRiskDriverCounts(this.extensionInfo.findings || []);
+      if (drivers.cve > 0 || drivers.overPrivileged > 0 || drivers.vulnerability > 0) {
+        md.appendMarkdown(`- **Risk Drivers:** CVE ${drivers.cve} • Over-Privileged ${drivers.overPrivileged} • Vulnerability ${drivers.vulnerability}\n`);
+      }
+    }
+
+    const marketplaceSignal = this.getMarketplaceSignal();
+    if (marketplaceSignal) {
+      if (marketplaceSignal.installedVersion) {
+        md.appendMarkdown(`- **Installed Version:** ${marketplaceSignal.installedVersion}\n`);
+      }
+      if (marketplaceSignal.latestVersion) {
+        md.appendMarkdown(`- **Latest Version:** ${marketplaceSignal.latestVersion}\n`);
+      }
+      if (typeof marketplaceSignal.updateAvailable === 'boolean') {
+        md.appendMarkdown(`- **Update Available:** ${marketplaceSignal.updateAvailable ? 'Yes' : 'No'}\n`);
+      }
     }
     
     if (this.extensionInfo.findings && this.extensionInfo.findings.length > 0) {
@@ -72,6 +90,55 @@ export class SecurityTreeItem extends vscode.TreeItem {
       default:
         return new vscode.ThemeIcon('extensions');
     }
+  }
+
+  private getMarketplaceSignal(): CommunityReputation | undefined {
+    if (!this.extensionInfo?.communitySignals) {
+      return undefined;
+    }
+
+    return this.extensionInfo.communitySignals.find(signal => signal.source === 'vscode-marketplace');
+  }
+
+  private getRiskDriverCounts(findings: SecurityFinding[]): { cve: number; overPrivileged: number; vulnerability: number } {
+    const counts = {
+      cve: 0,
+      overPrivileged: 0,
+      vulnerability: 0
+    };
+
+    for (const finding of findings) {
+      const type = this.getFindingType(finding);
+      if (type === FindingType.CVE) {
+        counts.cve += 1;
+      } else if (type === FindingType.OVER_PRIVILEGED) {
+        counts.overPrivileged += 1;
+      } else if (type === FindingType.VULNERABILITY) {
+        counts.vulnerability += 1;
+      }
+    }
+
+    return counts;
+  }
+
+  private getFindingType(finding: SecurityFinding): FindingType {
+    if (finding.findingType) {
+      return finding.findingType;
+    }
+
+    if (finding.cveId) {
+      return FindingType.CVE;
+    }
+
+    if (finding.category === FindingCategory.PERMISSIONS) {
+      return FindingType.OVER_PRIVILEGED;
+    }
+
+    if (finding.category === FindingCategory.UNSAFE_DEPENDENCY) {
+      return FindingType.VULNERABILITY;
+    }
+
+    return FindingType.BEHAVIORAL;
   }
 }
 
@@ -152,6 +219,23 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
     for (const level of orderedLevels) {
       const results = groups.get(level);
       if (results && results.length > 0) {
+        let cveExtensions = 0;
+        let overPrivilegedExtensions = 0;
+        let vulnerabilityExtensions = 0;
+
+        for (const result of results) {
+          const drivers = this.getRiskDriverCounts(result.findings || []);
+          if (drivers.cve > 0) {
+            cveExtensions += 1;
+          }
+          if (drivers.overPrivileged > 0) {
+            overPrivilegedExtensions += 1;
+          }
+          if (drivers.vulnerability > 0) {
+            vulnerabilityExtensions += 1;
+          }
+        }
+
         const icon = this.getRiskIcon(level);
         const label = `${icon} ${level.toUpperCase()} (${results.length})`;
         const item = new SecurityTreeItem(
@@ -159,7 +243,8 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
           vscode.TreeItemCollapsibleState.Collapsed
         );
         item.contextValue = 'riskGroup';
-        item.description = `${results.length} extension(s)`;
+        item.description = `CVE ${cveExtensions} • Over-Priv ${overPrivilegedExtensions} • Vuln ${vulnerabilityExtensions}`;
+        item.tooltip = `${level.toUpperCase()} risk group\nExtensions: ${results.length}\nDrivers across extensions: CVE ${cveExtensions}, Over-Privileged ${overPrivilegedExtensions}, Vulnerability ${vulnerabilityExtensions}`;
         items.push(item);
       }
     }
@@ -216,7 +301,7 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
         ext,
         result
       );
-      item.description = `${result.riskScore}/100`;
+      item.description = this.getResultDescription(result);
       items.push(item);
     }
 
@@ -265,7 +350,7 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
         ext,
         result
       );
-      item.description = `${result.riskScore}/100`;
+      item.description = this.getResultDescription(result);
       items.push(item);
     }
 
@@ -290,7 +375,7 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
         ext,
         result
       );
-      item.description = `${result.riskScore}/100`;
+      item.description = this.getResultDescription(result);
       items.push(item);
     }
 
@@ -312,6 +397,60 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
       default:
         return '⚪';
     }
+  }
+
+  private getResultDescription(result: ScanResult): string {
+    const base = `${result.riskScore}/100`;
+    const drivers = this.getRiskDriverCounts(result.findings || []);
+    const driversLabel = ` • CVE:${drivers.cve} OP:${drivers.overPrivileged} Vuln:${drivers.vulnerability}`;
+    const marketSignal = result.extensionInfo.communitySignals?.find(signal => signal.source === 'vscode-marketplace');
+
+    if (marketSignal?.updateAvailable) {
+      return `${base}${driversLabel} • update available`;
+    }
+
+    return `${base}${driversLabel}`;
+  }
+
+  private getRiskDriverCounts(findings: SecurityFinding[]): { cve: number; overPrivileged: number; vulnerability: number } {
+    const counts = {
+      cve: 0,
+      overPrivileged: 0,
+      vulnerability: 0
+    };
+
+    for (const finding of findings) {
+      const type = this.getFindingType(finding);
+      if (type === FindingType.CVE) {
+        counts.cve += 1;
+      } else if (type === FindingType.OVER_PRIVILEGED) {
+        counts.overPrivileged += 1;
+      } else if (type === FindingType.VULNERABILITY) {
+        counts.vulnerability += 1;
+      }
+    }
+
+    return counts;
+  }
+
+  private getFindingType(finding: SecurityFinding): FindingType {
+    if (finding.findingType) {
+      return finding.findingType;
+    }
+
+    if (finding.cveId) {
+      return FindingType.CVE;
+    }
+
+    if (finding.category === FindingCategory.PERMISSIONS) {
+      return FindingType.OVER_PRIVILEGED;
+    }
+
+    if (finding.category === FindingCategory.UNSAFE_DEPENDENCY) {
+      return FindingType.VULNERABILITY;
+    }
+
+    return FindingType.BEHAVIORAL;
   }
 
   getScanResult(extensionId: string): ScanResult | undefined {

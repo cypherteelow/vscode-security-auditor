@@ -1,25 +1,93 @@
 import * as fs from 'fs';
 import * as path from 'path';
-import { ExtensionInfo, SecurityFinding, Severity, FindingCategory, CodeLocation } from '../types';
+import * as vscode from 'vscode';
+import semver from 'semver';
+import { CommunityReputation, ExtensionInfo, SecurityFinding, Severity, FindingCategory, FindingType } from '../types';
 import { ALL_PATTERNS, DetectionPattern, SUSPICIOUS_DEPENDENCIES } from '../utils/patterns';
+import { isTrustedExtension, KNOWN_CVE_DEPENDENCIES } from '../utils/trustProfiles';
+import { nodeFetch } from '../utils/http';
+
+export interface ScannerTelemetrySnapshot {
+  sessionStartedAt: Date;
+  sessionEndedAt?: Date;
+  scannedExtensions: number;
+  scanErrors: number;
+  dependencyExtensions: number;
+  aiMonitoringEnabled: boolean;
+  aiPatternMatches: number;
+  liveCveEnabled: boolean;
+  liveCveQueries: number;
+  liveCveRequestCount: number;
+  liveCveFindings: number;
+  onlineReputationEnabled: boolean;
+  marketplaceLookupCount: number;
+  githubReputationEnabled: boolean;
+  githubLookupCount: number;
+}
 
 /**
  * Service for performing static analysis on extension code
  */
 export class StaticScannerService {
   private scanCache: Map<string, SecurityFinding[]> = new Map();
+  private activeTelemetry: ScannerTelemetrySnapshot = this.createTelemetrySnapshot();
+  private lastTelemetry: ScannerTelemetrySnapshot = this.createTelemetrySnapshot();
+
+  public startTelemetrySession(): void {
+    this.activeTelemetry = this.createTelemetrySnapshot();
+  }
+
+  public completeTelemetrySession(): ScannerTelemetrySnapshot {
+    this.activeTelemetry.sessionEndedAt = new Date();
+    this.lastTelemetry = this.cloneTelemetry(this.activeTelemetry);
+    return this.cloneTelemetry(this.lastTelemetry);
+  }
+
+  public getLastTelemetry(): ScannerTelemetrySnapshot {
+    return this.cloneTelemetry(this.lastTelemetry);
+  }
+
+  private createTelemetrySnapshot(): ScannerTelemetrySnapshot {
+    const config = vscode.workspace.getConfiguration('securityAuditor');
+    return {
+      sessionStartedAt: new Date(),
+      scannedExtensions: 0,
+      scanErrors: 0,
+      dependencyExtensions: 0,
+      aiMonitoringEnabled: config.get<boolean>('enableAIMonitoring', true),
+      aiPatternMatches: 0,
+      liveCveEnabled: config.get<boolean>('enableLiveCveChecks', true),
+      liveCveQueries: 0,
+      liveCveRequestCount: 0,
+      liveCveFindings: 0,
+      onlineReputationEnabled: config.get<boolean>('enableOnlineReputation', true),
+      marketplaceLookupCount: 0,
+      githubReputationEnabled: config.get<boolean>('enableGitHubReputation', true),
+      githubLookupCount: 0
+    };
+  }
+
+  private cloneTelemetry(snapshot: ScannerTelemetrySnapshot): ScannerTelemetrySnapshot {
+    return {
+      ...snapshot,
+      sessionStartedAt: new Date(snapshot.sessionStartedAt),
+      sessionEndedAt: snapshot.sessionEndedAt ? new Date(snapshot.sessionEndedAt) : undefined
+    };
+  }
 
   /**
    * Perform comprehensive static analysis on an extension
    */
   public async scanExtension(extensionInfo: ExtensionInfo): Promise<SecurityFinding[]> {
     console.log(`Starting static scan of extension: ${extensionInfo.id}`);
+    this.activeTelemetry.scannedExtensions += 1;
     
     const findings: SecurityFinding[] = [];
+    const trustedExtension = isTrustedExtension(extensionInfo);
 
     try {
       // 1. Scan package.json for suspicious configurations
-      const packageFindings = this.scanPackageJSON(extensionInfo);
+      const packageFindings = this.scanPackageJSON(extensionInfo, trustedExtension);
       findings.push(...packageFindings);
 
       // 2. Scan source code files
@@ -27,12 +95,18 @@ export class StaticScannerService {
       findings.push(...codeFindings);
 
       // 3. Check dependencies
-      const dependencyFindings = this.scanDependencies(extensionInfo);
+      const dependencyFindings = await this.scanDependencies(extensionInfo);
       findings.push(...dependencyFindings);
 
       // 4. Analyze permissions and capabilities
-      const permissionFindings = this.analyzePermissions(extensionInfo);
+      const permissionFindings = this.analyzePermissions(extensionInfo, trustedExtension);
       findings.push(...permissionFindings);
+
+      // 5. Community reputation (online signal)
+      if (this.isOnlineReputationEnabled()) {
+        const reputationFindings = await this.scanOnlineReputation(extensionInfo);
+        findings.push(...reputationFindings);
+      }
 
       // Cache results
       this.scanCache.set(extensionInfo.id, findings);
@@ -40,6 +114,7 @@ export class StaticScannerService {
       console.log(`Scan complete. Found ${findings.length} findings for ${extensionInfo.id}`);
     } catch (error) {
       console.error(`Error scanning extension ${extensionInfo.id}:`, error);
+      this.activeTelemetry.scanErrors += 1;
       findings.push({
         id: 'SCAN_ERROR',
         severity: Severity.MEDIUM,
@@ -58,7 +133,7 @@ export class StaticScannerService {
   /**
    * Scan package.json for suspicious configurations
    */
-  private scanPackageJSON(extensionInfo: ExtensionInfo): SecurityFinding[] {
+  private scanPackageJSON(extensionInfo: ExtensionInfo, trustedExtension: boolean): SecurityFinding[] {
     const findings: SecurityFinding[] = [];
     const packageJSON = extensionInfo.packageJSON;
 
@@ -67,13 +142,16 @@ export class StaticScannerService {
       if (packageJSON.activationEvents.includes('*')) {
         findings.push({
           id: 'PKG_001',
-          severity: Severity.MEDIUM,
+          severity: trustedExtension ? Severity.LOW : Severity.MEDIUM,
           category: FindingCategory.PERMISSIONS,
+          findingType: FindingType.OVER_PRIVILEGED,
           title: 'Extension Always Active',
           description: 'Extension activates on startup (*), which grants it continuous access to the workspace',
           evidence: 'activationEvents: ["*"]',
-          recommendation: 'Review if this level of access is necessary',
-          confidence: 0.8
+          recommendation: trustedExtension
+            ? 'Expected for some platform extensions; verify this is required for core functionality.'
+            : 'Review if this level of access is necessary',
+          confidence: trustedExtension ? 0.65 : 0.8
         });
       }
     }
@@ -87,6 +165,7 @@ export class StaticScannerService {
             id: 'PKG_002',
             severity: Severity.HIGH,
             category: FindingCategory.CODE_EXECUTION,
+            findingType: FindingType.BEHAVIORAL,
             title: 'Suspicious Install Script',
             description: `Package contains ${script} script that executes during installation`,
             evidence: `${script}: ${packageJSON.scripts[script]}`,
@@ -103,6 +182,7 @@ export class StaticScannerService {
         id: 'PKG_003',
         severity: Severity.LOW,
         category: FindingCategory.MALICIOUS_PATTERN,
+        findingType: FindingType.BEHAVIORAL,
         title: 'Suspicious or Missing Publisher',
         description: 'Extension has suspicious or missing publisher information',
         evidence: `Publisher: ${packageJSON.publisher || 'none'}`,
@@ -148,8 +228,17 @@ export class StaticScannerService {
 
       // Apply all detection patterns
       for (const pattern of ALL_PATTERNS) {
+        const isAIPattern = pattern.category === 'ai-integration';
+        if (isAIPattern && !this.isAIMonitoringEnabled()) {
+          continue;
+        }
+
         const matches = content.match(pattern.pattern);
         if (matches) {
+          if (isAIPattern) {
+            this.activeTelemetry.aiPatternMatches += matches.length;
+          }
+
           // Find line number of first match
           const lines = content.split('\n');
           let lineNumber = 0;
@@ -167,6 +256,7 @@ export class StaticScannerService {
             id: pattern.id,
             severity: this.mapSeverity(pattern.severity),
             category: pattern.category as FindingCategory,
+            findingType: this.getFindingTypeFromCategory(pattern.category as FindingCategory),
             title: pattern.name,
             description: pattern.description,
             evidence: `Found ${matches.length} occurrence(s) in ${relativePath}`,
@@ -189,6 +279,7 @@ export class StaticScannerService {
           id: 'CODE_001',
           severity: Severity.MEDIUM,
           category: FindingCategory.OBFUSCATION,
+          findingType: FindingType.BEHAVIORAL,
           title: 'Extremely Long Code Lines',
           description: 'Code contains extremely long lines which may indicate obfuscation',
           evidence: `Found ${longLines.length} lines over 1000 characters in ${relativePath}`,
@@ -204,6 +295,7 @@ export class StaticScannerService {
           id: 'CODE_002',
           severity: Severity.MEDIUM,
           category: FindingCategory.OBFUSCATION,
+          findingType: FindingType.BEHAVIORAL,
           title: 'Suspicious Variable Names',
           description: 'Code uses suspicious variable naming patterns common in obfuscated code',
           evidence: `Suspicious variable names found in ${relativePath}`,
@@ -264,7 +356,7 @@ export class StaticScannerService {
   /**
    * Scan dependencies for known vulnerabilities
    */
-  private scanDependencies(extensionInfo: ExtensionInfo): SecurityFinding[] {
+  private async scanDependencies(extensionInfo: ExtensionInfo): Promise<SecurityFinding[]> {
     const findings: SecurityFinding[] = [];
     const packageJSON = extensionInfo.packageJSON;
 
@@ -273,7 +365,11 @@ export class StaticScannerService {
       ...packageJSON.devDependencies
     };
 
-    if (allDeps) {
+    const dependencyEntries = Object.entries(allDeps);
+
+    if (dependencyEntries.length > 0) {
+      this.activeTelemetry.dependencyExtensions += 1;
+
       // Check for suspicious dependencies
       for (const suspiciousDep of SUSPICIOUS_DEPENDENCIES) {
         if (allDeps[suspiciousDep]) {
@@ -281,6 +377,7 @@ export class StaticScannerService {
             id: 'DEP_001',
             severity: Severity.MEDIUM,
             category: FindingCategory.UNSAFE_DEPENDENCY,
+            findingType: FindingType.VULNERABILITY,
             title: 'Suspicious Dependency',
             description: `Extension uses potentially dangerous dependency: ${suspiciousDep}`,
             evidence: `${suspiciousDep}: ${allDeps[suspiciousDep]}`,
@@ -290,8 +387,42 @@ export class StaticScannerService {
         }
       }
 
+      for (const rule of KNOWN_CVE_DEPENDENCIES) {
+        const declaredVersion = allDeps[rule.packageName];
+        if (typeof declaredVersion !== 'string') {
+          continue;
+        }
+
+        const normalizedVersion = this.normalizeDependencyVersion(declaredVersion);
+        if (!normalizedVersion || !semver.valid(normalizedVersion)) {
+          continue;
+        }
+
+        if (semver.satisfies(normalizedVersion, rule.vulnerableRange)) {
+          findings.push({
+            id: `CVE_${rule.cveId}`,
+            severity: this.mapSeverity(rule.severity),
+            category: FindingCategory.UNSAFE_DEPENDENCY,
+            findingType: FindingType.CVE,
+            title: `Known CVE in ${rule.packageName}`,
+            description: rule.description,
+            evidence: `${rule.packageName}: ${declaredVersion} matches vulnerable range ${rule.vulnerableRange}`,
+            recommendation: rule.fixedVersion
+              ? `Upgrade ${rule.packageName} to ${rule.fixedVersion} or later.`
+              : 'Upgrade to a non-vulnerable version.',
+            cveId: rule.cveId,
+            confidence: 0.95
+          });
+        }
+      }
+
+      if (this.isLiveCveCheckEnabled()) {
+        const liveCveFindings = await this.scanLiveCvesFromOSV(allDeps);
+        findings.push(...liveCveFindings);
+      }
+
       // Check for outdated or unpinned versions
-      for (const [dep, version] of Object.entries(allDeps)) {
+      for (const [dep, version] of dependencyEntries) {
         if (typeof version === 'string' && (version.startsWith('^') || version.startsWith('~'))) {
           // This is normal but worth noting
         }
@@ -301,10 +432,436 @@ export class StaticScannerService {
     return findings;
   }
 
+  private async scanLiveCvesFromOSV(allDeps: Record<string, unknown>): Promise<SecurityFinding[]> {
+    const queries: Array<{ package: { name: string; ecosystem: string }; version: string }> = [];
+
+    for (const [depName, declaredVersion] of Object.entries(allDeps)) {
+      if (typeof declaredVersion !== 'string') {
+        continue;
+      }
+
+      const normalizedVersion = this.normalizeDependencyVersion(declaredVersion);
+      if (!normalizedVersion || !semver.valid(normalizedVersion)) {
+        continue;
+      }
+
+      queries.push({
+        package: { name: depName, ecosystem: 'npm' },
+        version: normalizedVersion
+      });
+
+      if (queries.length >= 40) {
+        break;
+      }
+    }
+
+    if (queries.length === 0) {
+      return [];
+    }
+
+    this.activeTelemetry.liveCveQueries += queries.length;
+    this.activeTelemetry.liveCveRequestCount += 1;
+
+    try {
+      const response = await nodeFetch('https://api.osv.dev/v1/querybatch', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({ queries })
+      });
+
+      if (!response.ok) {
+        return [];
+      }
+
+      const payload = await response.json();
+      const results = Array.isArray(payload?.results) ? payload.results : [];
+      const findings: SecurityFinding[] = [];
+
+      for (let i = 0; i < results.length; i++) {
+        const result = results[i];
+        const query = queries[i];
+        const vulns = Array.isArray(result?.vulns) ? result.vulns : [];
+
+        for (const vuln of vulns) {
+          const aliases = Array.isArray(vuln?.aliases) ? vuln.aliases : [];
+          const cveId = aliases.find((alias: string) => alias.startsWith('CVE-')) || vuln?.id || 'OSV-UNKNOWN';
+
+          findings.push({
+            id: `LIVE_${cveId}_${query.package.name}`,
+            severity: this.mapSeverityFromOsv(vuln?.database_specific?.severity),
+            category: FindingCategory.UNSAFE_DEPENDENCY,
+            findingType: FindingType.CVE,
+            title: `Live CVE advisory in ${query.package.name}`,
+            description: vuln?.summary || vuln?.details || 'Live advisory returned by OSV.',
+            evidence: `${query.package.name}@${query.version} flagged by OSV (${cveId})`,
+            recommendation: 'Upgrade this dependency to a patched version and review advisory details.',
+            cveId,
+            confidence: 0.98
+          });
+        }
+      }
+
+      this.activeTelemetry.liveCveFindings += findings.length;
+
+      return findings;
+    } catch {
+      return [];
+    }
+  }
+
+  private async scanOnlineReputation(extensionInfo: ExtensionInfo): Promise<SecurityFinding[]> {
+    this.activeTelemetry.marketplaceLookupCount += 1;
+
+    const signals: CommunityReputation[] = [];
+    const marketplaceSignal = await this.fetchMarketplaceReputation(extensionInfo);
+    signals.push(marketplaceSignal);
+
+    if (this.isGitHubReputationEnabled()) {
+      this.activeTelemetry.githubLookupCount += 1;
+      const githubSignal = await this.fetchGitHubReputation(extensionInfo);
+      if (githubSignal) {
+        signals.push(githubSignal);
+      }
+    }
+
+    extensionInfo.communitySignals = signals;
+    extensionInfo.communityReputation = marketplaceSignal;
+
+    const findings: SecurityFinding[] = [];
+
+    if (!marketplaceSignal.marketplaceFound) {
+      if (extensionInfo.isBuiltin) {
+        return findings;
+      }
+
+      findings.push({
+        id: 'REP_001',
+        severity: Severity.LOW,
+        category: FindingCategory.REPUTATION,
+        findingType: FindingType.REPUTATION,
+        title: 'Marketplace listing not found',
+        description: 'Extension could not be matched to a VS Code Marketplace listing.',
+        evidence: `No marketplace entry for ${extensionInfo.id}`,
+        recommendation: 'Verify extension provenance and publisher authenticity manually.',
+        confidence: 0.75
+      });
+    } else {
+      const installs = marketplaceSignal.installs || 0;
+      const rating = marketplaceSignal.averageRating || 0;
+      const ratingCount = marketplaceSignal.ratingCount || 0;
+
+      if (installs < 1000 && ratingCount < 5) {
+        findings.push({
+          id: 'REP_002',
+          severity: Severity.LOW,
+          category: FindingCategory.REPUTATION,
+          findingType: FindingType.REPUTATION,
+          title: 'Limited community trust signal',
+          description: 'Extension has low install volume and limited public rating history.',
+          evidence: `installs=${installs}, rating=${rating.toFixed(2)}, ratings=${ratingCount}`,
+          recommendation: 'Use extra caution and review code/signals before broad usage.',
+          confidence: 0.7
+        });
+      }
+
+      if (marketplaceSignal.updateAvailable) {
+        findings.push({
+          id: 'REP_006',
+          severity: Severity.LOW,
+          category: FindingCategory.REPUTATION,
+          findingType: FindingType.REPUTATION,
+          title: 'Extension update available',
+          description: 'Installed extension version appears older than the latest Marketplace version.',
+          evidence: `installed=${marketplaceSignal.installedVersion}, latest=${marketplaceSignal.latestVersion}`,
+          recommendation: 'Review and update to the latest stable version after change validation.',
+          confidence: 0.8
+        });
+      }
+    }
+
+    const githubSignal = signals.find(signal => signal.source === 'github');
+    if (githubSignal) {
+      if (githubSignal.repositoryFound === false) {
+        findings.push({
+          id: 'REP_003',
+          severity: Severity.INFO,
+          category: FindingCategory.REPUTATION,
+          findingType: FindingType.REPUTATION,
+          title: 'No public GitHub repository metadata',
+          description: 'GitHub repository could not be validated from extension metadata.',
+          evidence: githubSignal.summary,
+          recommendation: 'Rely on marketplace and code-level findings for this extension.',
+          confidence: 0.55
+        });
+      } else {
+        const stars = githubSignal.stars || 0;
+        const openIssues = githubSignal.openIssues || 0;
+
+        if (githubSignal.archived) {
+          findings.push({
+            id: 'REP_004',
+            severity: Severity.LOW,
+            category: FindingCategory.REPUTATION,
+            findingType: FindingType.REPUTATION,
+            title: 'Repository archived',
+            description: 'The linked GitHub repository is archived and may no longer receive security fixes.',
+            evidence: `GitHub repo ${githubSignal.repositoryUrl} is archived`,
+            recommendation: 'Review maintenance status and prefer actively maintained alternatives.',
+            confidence: 0.8
+          });
+        }
+
+        if (stars < 10 && openIssues > 50) {
+          findings.push({
+            id: 'REP_005',
+            severity: Severity.LOW,
+            category: FindingCategory.REPUTATION,
+            findingType: FindingType.REPUTATION,
+            title: 'Weak repository trust signal',
+            description: 'Repository activity and adoption signal are relatively weak.',
+            evidence: `stars=${stars}, openIssues=${openIssues}`,
+            recommendation: 'Treat as cautionary context; combine with scanner findings before trust decisions.',
+            confidence: 0.65
+          });
+        }
+      }
+    }
+
+    return findings;
+  }
+
+  private async fetchGitHubReputation(extensionInfo: ExtensionInfo): Promise<CommunityReputation | undefined> {
+    const repoUrl = this.extractGitHubRepoUrl(extensionInfo.packageJSON);
+    if (!repoUrl) {
+      return {
+        source: 'github',
+        repositoryFound: false,
+        sentiment: 'unknown',
+        summary: 'No GitHub repository URL found in extension metadata.'
+      };
+    }
+
+    const parsed = this.parseGitHubOwnerRepo(repoUrl);
+    if (!parsed) {
+      return {
+        source: 'github',
+        repositoryFound: false,
+        repositoryUrl: repoUrl,
+        sentiment: 'unknown',
+        summary: 'Repository URL is not a supported GitHub repo format.'
+      };
+    }
+
+    const { owner, repo } = parsed;
+
+    try {
+      const response = await nodeFetch(`https://api.github.com/repos/${owner}/${repo}`, {
+        method: 'GET',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'vscode-security-auditor'
+        }
+      });
+
+      if (!response.ok) {
+        return {
+          source: 'github',
+          repositoryFound: false,
+          repositoryUrl: repoUrl,
+          sentiment: 'unknown',
+          summary: 'GitHub API lookup failed for repository metadata.'
+        };
+      }
+
+      const payload = await response.json();
+      const stars = Number(payload?.stargazers_count || 0);
+      const openIssues = Number(payload?.open_issues_count || 0);
+      const archived = Boolean(payload?.archived);
+
+      let sentiment: CommunityReputation['sentiment'] = 'mixed';
+      if (!archived && stars >= 200 && openIssues < 200) {
+        sentiment = 'positive';
+      } else if (archived || (stars < 10 && openIssues > 50)) {
+        sentiment = 'caution';
+      }
+
+      return {
+        source: 'github',
+        repositoryFound: true,
+        repositoryUrl: payload?.html_url || repoUrl,
+        stars,
+        openIssues,
+        archived,
+        sentiment,
+        summary: `GitHub stars: ${stars.toLocaleString()}, open issues: ${openIssues}, archived: ${archived ? 'yes' : 'no'}.`
+      };
+    } catch {
+      return {
+        source: 'github',
+        repositoryFound: false,
+        repositoryUrl: repoUrl,
+        sentiment: 'unknown',
+        summary: 'GitHub lookup unavailable (network/API error).' 
+      };
+    }
+  }
+
+  private extractGitHubRepoUrl(packageJSON: any): string | undefined {
+    const repository = packageJSON?.repository;
+    if (typeof repository === 'string') {
+      return repository;
+    }
+
+    if (repository && typeof repository.url === 'string') {
+      return repository.url;
+    }
+
+    const homepage = packageJSON?.homepage;
+    if (typeof homepage === 'string' && homepage.toLowerCase().includes('github.com')) {
+      return homepage;
+    }
+
+    return undefined;
+  }
+
+  private parseGitHubOwnerRepo(repoUrl: string): { owner: string; repo: string } | undefined {
+    const cleaned = repoUrl
+      .replace(/^git\+/, '')
+      .replace(/^git@github\.com:/i, 'https://github.com/')
+      .replace(/\.git$/i, '');
+
+    const match = cleaned.match(/github\.com\/(?<owner>[^/]+)\/(?<repo>[^/#?]+)/i);
+    if (!match?.groups?.owner || !match.groups.repo) {
+      return undefined;
+    }
+
+    return {
+      owner: match.groups.owner,
+      repo: match.groups.repo
+    };
+  }
+
+  private async fetchMarketplaceReputation(extensionInfo: ExtensionInfo): Promise<CommunityReputation> {
+    if (extensionInfo.isBuiltin) {
+      return {
+        source: 'vscode-marketplace',
+        marketplaceFound: false,
+        installedVersion: extensionInfo.version,
+        sentiment: 'positive',
+        summary: 'Built-in VS Code extension; Marketplace listing may be unavailable for this component.'
+      };
+    }
+
+    try {
+      const candidates = new Set<string>();
+      candidates.add(extensionInfo.id);
+
+      if (extensionInfo.publisher && extensionInfo.packageJSON?.name) {
+        candidates.add(`${extensionInfo.publisher}.${extensionInfo.packageJSON.name}`);
+      }
+
+      let firstResult: any;
+      for (const candidate of candidates) {
+        firstResult = await this.queryMarketplaceExtension(candidate);
+        if (firstResult) {
+          break;
+        }
+      }
+
+      if (!firstResult) {
+        return {
+          source: 'vscode-marketplace',
+          marketplaceFound: false,
+          installedVersion: extensionInfo.version,
+          sentiment: 'unknown',
+          summary: `No marketplace data found for ${extensionInfo.id}.`
+        };
+      }
+
+      const stats = Array.isArray(firstResult.statistics) ? firstResult.statistics : [];
+      const installs = Number(stats.find((s: any) => s.statisticName === 'install')?.value || 0);
+      const averageRating = Number(stats.find((s: any) => s.statisticName === 'averagerating')?.value || 0);
+      const ratingCount = Number(stats.find((s: any) => s.statisticName === 'ratingcount')?.value || 0);
+      const latestVersion = firstResult?.versions?.[0]?.version;
+      const updateAvailable = this.isVersionBehind(extensionInfo.version, latestVersion);
+
+      let sentiment: CommunityReputation['sentiment'] = 'mixed';
+      if (installs >= 100000 && averageRating >= 4.0 && ratingCount >= 100) {
+        sentiment = 'positive';
+      } else if (installs < 1000 && ratingCount < 5) {
+        sentiment = 'caution';
+      }
+
+      return {
+        source: 'vscode-marketplace',
+        marketplaceFound: true,
+        installs,
+        averageRating,
+        ratingCount,
+        latestVersion,
+        installedVersion: extensionInfo.version,
+        updateAvailable,
+        sentiment,
+        summary: `Marketplace installs: ${installs.toLocaleString()}, rating: ${averageRating.toFixed(2)} (${ratingCount} ratings), installed: ${extensionInfo.version}, latest: ${latestVersion || 'unknown'}.`
+      };
+    } catch (error: any) {
+      return {
+        source: 'vscode-marketplace',
+        marketplaceFound: false,
+        installedVersion: extensionInfo.version,
+        sentiment: 'unknown',
+        summary: `Marketplace lookup unavailable (${error?.message || 'network/API error'}).`
+      };
+    }
+  }
+
+  private async queryMarketplaceExtension(extensionId: string): Promise<any | undefined> {
+    const response = await nodeFetch(
+      'https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery?api-version=7.1-preview.1',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json;api-version=7.1-preview.1;excludeUrls=true',
+          'User-Agent': 'vscode-security-auditor',
+          'X-Market-Client-Id': 'VSCode Security Auditor',
+          'Accept-Encoding': 'identity'
+        },
+        body: JSON.stringify({
+          filters: [
+            {
+              criteria: [
+                {
+                  filterType: 7,
+                  value: extensionId
+                }
+              ],
+              pageNumber: 1,
+              pageSize: 1,
+              sortBy: 0,
+              sortOrder: 0
+            }
+          ],
+          assetTypes: [],
+          flags: 103
+        })
+      }
+    );
+
+    if (!response.ok) {
+      return undefined;
+    }
+
+    const payload = await response.json();
+    return payload?.results?.[0]?.extensions?.[0];
+  }
+
   /**
    * Analyze extension permissions and capabilities
    */
-  private analyzePermissions(extensionInfo: ExtensionInfo): SecurityFinding[] {
+  private analyzePermissions(extensionInfo: ExtensionInfo, trustedExtension: boolean): SecurityFinding[] {
     const findings: SecurityFinding[] = [];
     const packageJSON = extensionInfo.packageJSON;
 
@@ -322,13 +879,18 @@ export class StaticScannerService {
     if (packageJSON.contributes?.debuggers) {
       findings.push({
         id: 'PERM_001',
-        severity: Severity.MEDIUM,
+        severity: trustedExtension ? Severity.LOW : Severity.MEDIUM,
         category: FindingCategory.PERMISSIONS,
-        title: 'Debugger Capability',
-        description: 'Extension has debugger capabilities which grant significant system access',
+        findingType: FindingType.OVER_PRIVILEGED,
+        title: trustedExtension ? 'Debugger Capability (Trusted Publisher)' : 'Debugger Capability',
+        description: trustedExtension
+          ? 'Extension has debugger capabilities; this is often expected for trusted debugging tools.'
+          : 'Extension has debugger capabilities which grant significant system access',
         evidence: 'Debugger contribution point present',
-        recommendation: 'Review if debugger access is necessary',
-        confidence: 0.7
+        recommendation: trustedExtension
+          ? 'Validate this aligns with expected extension functionality.'
+          : 'Review if debugger access is necessary',
+        confidence: trustedExtension ? 0.6 : 0.7
       });
     }
 
@@ -336,13 +898,18 @@ export class StaticScannerService {
     if (packageJSON.contributes?.terminal) {
       findings.push({
         id: 'PERM_002',
-        severity: Severity.HIGH,
+        severity: trustedExtension ? Severity.LOW : Severity.HIGH,
         category: FindingCategory.PERMISSIONS,
-        title: 'Terminal Access',
-        description: 'Extension can interact with terminal, allowing command execution',
+        findingType: FindingType.OVER_PRIVILEGED,
+        title: trustedExtension ? 'Terminal Access (Trusted Publisher)' : 'Terminal Access',
+        description: trustedExtension
+          ? 'Terminal capability detected; this can be normal for trusted developer tooling.'
+          : 'Extension can interact with terminal, allowing command execution',
         evidence: 'Terminal contribution point present',
-        recommendation: 'Verify terminal access usage',
-        confidence: 0.8
+        recommendation: trustedExtension
+          ? 'Confirm terminal usage is documented and expected.'
+          : 'Verify terminal access usage',
+        confidence: trustedExtension ? 0.65 : 0.8
       });
     }
 
@@ -356,6 +923,7 @@ export class StaticScannerService {
     switch (severity.toLowerCase()) {
       case 'critical': return Severity.CRITICAL;
       case 'high': return Severity.HIGH;
+      case 'moderate':
       case 'medium': return Severity.MEDIUM;
       case 'low': return Severity.LOW;
       default: return Severity.INFO;
@@ -374,10 +942,76 @@ export class StaticScannerService {
       'credential-access': 'Verify credential access is necessary and data is handled securely.',
       'ai-integration': 'Review what data is sent to AI services and ensure user consent.',
       'malicious-pattern': 'This pattern is highly suspicious. Consider blocking this extension.',
-      'telemetry': 'Review telemetry data collection and ensure compliance with privacy policies.'
+      'telemetry': 'Review telemetry data collection and ensure compliance with privacy policies.',
+      'reputation': 'Treat community signal as context only; combine with code and capability findings.'
     };
 
     return recommendations[category] || 'Review this finding and assess risk.';
+  }
+
+  private getFindingTypeFromCategory(category: FindingCategory): FindingType {
+    if (category === FindingCategory.PERMISSIONS) {
+      return FindingType.OVER_PRIVILEGED;
+    }
+
+    if (category === FindingCategory.UNSAFE_DEPENDENCY) {
+      return FindingType.VULNERABILITY;
+    }
+
+    if (category === FindingCategory.REPUTATION) {
+      return FindingType.REPUTATION;
+    }
+
+    return FindingType.BEHAVIORAL;
+  }
+
+  private normalizeDependencyVersion(version: string): string | null {
+    const cleaned = version.trim().replace(/^[~^><=\s]+/, '');
+    const coerced = semver.coerce(cleaned);
+    return coerced ? coerced.version : null;
+  }
+
+  private mapSeverityFromOsv(rawSeverity: string | undefined): Severity {
+    if (!rawSeverity) {
+      return Severity.HIGH;
+    }
+
+    return this.mapSeverity(rawSeverity);
+  }
+
+  private isVersionBehind(installed: string, latest: string | undefined): boolean | undefined {
+    if (!latest) {
+      return undefined;
+    }
+
+    if (installed === latest) {
+      return false;
+    }
+
+    const installedCoerced = semver.coerce(installed);
+    const latestCoerced = semver.coerce(latest);
+
+    if (installedCoerced && latestCoerced) {
+      return semver.lt(installedCoerced, latestCoerced);
+    }
+
+    return undefined;
+  }
+
+  private isLiveCveCheckEnabled(): boolean {
+    return this.activeTelemetry.liveCveEnabled;
+  }
+
+  private isOnlineReputationEnabled(): boolean {
+    return this.activeTelemetry.onlineReputationEnabled;
+  }
+
+  private isGitHubReputationEnabled(): boolean {
+    return this.activeTelemetry.githubReputationEnabled;
+  }
+
+  private isAIMonitoringEnabled(): boolean {
+    return this.activeTelemetry.aiMonitoringEnabled;
   }
 
   /**

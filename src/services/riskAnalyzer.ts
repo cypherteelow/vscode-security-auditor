@@ -1,4 +1,6 @@
-import { ExtensionInfo, SecurityFinding, RiskLevel, Severity, ScanResult, ScanSummary, FindingCategory } from '../types';
+import { ExtensionInfo, SecurityFinding, RiskLevel, Severity, ScanResult, ScanSummary, FindingCategory, FindingType } from '../types';
+import { isTrustedExtension } from '../utils/trustProfiles';
+import * as vscode from 'vscode';
 
 /**
  * Service for analyzing security findings and calculating risk scores
@@ -9,14 +11,17 @@ export class RiskAnalyzerService {
    */
   public calculateRiskScore(extensionInfo: ExtensionInfo, findings: SecurityFinding[]): number {
     let riskScore = 0;
+    const trustedExtension = isTrustedExtension(extensionInfo);
 
     // Base score based on findings severity
     for (const finding of findings) {
-      riskScore += this.getSeverityScore(finding.severity) * finding.confidence;
+      const findingType = this.getFindingType(finding);
+      const typeWeight = this.getFindingTypeWeight(findingType);
+      riskScore += this.getSeverityScore(finding.severity) * finding.confidence * typeWeight;
     }
 
     // Apply multipliers based on extension characteristics
-    riskScore *= this.getExtensionCharacteristicsMultiplier(extensionInfo);
+    riskScore *= this.getExtensionCharacteristicsMultiplier(extensionInfo, findings, trustedExtension);
 
     // Apply category-based risk adjustments
     riskScore += this.getCategoryRiskBonus(findings);
@@ -67,18 +72,41 @@ export class RiskAnalyzerService {
   /**
    * Calculate multiplier based on extension characteristics
    */
-  private getExtensionCharacteristicsMultiplier(extensionInfo: ExtensionInfo): number {
+  private getExtensionCharacteristicsMultiplier(extensionInfo: ExtensionInfo, findings: SecurityFinding[], trustedExtension: boolean): number {
     let multiplier = 1.0;
+    const trustSensitivity = this.getTrustedVendorSensitivity();
 
     // Built-in extensions get trust bonus
     if (extensionInfo.isBuiltin) {
       multiplier *= 0.5;
     }
 
-    // Check publisher reputation
-    const trustedPublishers = ['microsoft', 'redhat', 'ms-vscode', 'ms-python', 'github'];
-    if (trustedPublishers.some(tp => extensionInfo.publisher.toLowerCase().includes(tp))) {
-      multiplier *= 0.7;
+    if (trustedExtension) {
+      if (trustSensitivity === 'strict') {
+        multiplier *= 0.85;
+      } else if (trustSensitivity === 'lenient') {
+        multiplier *= 0.6;
+      } else {
+        multiplier *= 0.7;
+      }
+    }
+
+    if (trustedExtension) {
+      const hasCve = findings.some(f => this.getFindingType(f) === FindingType.CVE);
+      const hasBehavioralHighRisk = findings.some(f =>
+        this.getFindingType(f) === FindingType.BEHAVIORAL &&
+        (f.severity === Severity.HIGH || f.severity === Severity.CRITICAL)
+      );
+
+      if (!hasCve && !hasBehavioralHighRisk) {
+        if (trustSensitivity === 'strict') {
+          multiplier *= 0.9;
+        } else if (trustSensitivity === 'lenient') {
+          multiplier *= 0.6;
+        } else {
+          multiplier *= 0.7;
+        }
+      }
     }
 
     // Check if extension is very new (might be higher risk)
@@ -90,6 +118,57 @@ export class RiskAnalyzerService {
     }
 
     return multiplier;
+  }
+
+  private getTrustedVendorSensitivity(): 'strict' | 'normal' | 'lenient' {
+    const config = vscode.workspace.getConfiguration('securityAuditor');
+    const value = config.get<string>('trustedVendorSensitivity', 'normal');
+
+    if (value === 'strict' || value === 'lenient' || value === 'normal') {
+      return value;
+    }
+
+    return 'normal';
+  }
+
+  private getFindingTypeWeight(type: FindingType): number {
+    switch (type) {
+      case FindingType.CVE:
+        return 1.25;
+      case FindingType.VULNERABILITY:
+        return 1.1;
+      case FindingType.OVER_PRIVILEGED:
+        return 0.85;
+      case FindingType.REPUTATION:
+        return 0.6;
+      case FindingType.BEHAVIORAL:
+      default:
+        return 1.0;
+    }
+  }
+
+  private getFindingType(finding: SecurityFinding): FindingType {
+    if (finding.findingType) {
+      return finding.findingType;
+    }
+
+    if (finding.cveId) {
+      return FindingType.CVE;
+    }
+
+    if (finding.category === FindingCategory.PERMISSIONS) {
+      return FindingType.OVER_PRIVILEGED;
+    }
+
+    if (finding.category === FindingCategory.UNSAFE_DEPENDENCY) {
+      return FindingType.VULNERABILITY;
+    }
+
+    if (finding.category === FindingCategory.REPUTATION) {
+      return FindingType.REPUTATION;
+    }
+
+    return FindingType.BEHAVIORAL;
   }
 
   /**
@@ -242,6 +321,11 @@ export class RiskAnalyzerService {
    */
   public explainRiskScore(scanResult: ScanResult): string {
     const { riskScore, riskLevel, findings, summary } = scanResult;
+    const cveFindings = findings.filter(f => this.getFindingType(f) === FindingType.CVE).length;
+    const vulnerabilityFindings = findings.filter(f => this.getFindingType(f) === FindingType.VULNERABILITY).length;
+    const privilegeFindings = findings.filter(f => this.getFindingType(f) === FindingType.OVER_PRIVILEGED).length;
+    const reputationFindings = findings.filter(f => this.getFindingType(f) === FindingType.REPUTATION).length;
+    const behavioralFindings = findings.filter(f => this.getFindingType(f) === FindingType.BEHAVIORAL).length;
     
     let explanation = `Risk Level: ${riskLevel.toUpperCase()} (Score: ${riskScore}/100)\n\n`;
     
@@ -258,6 +342,13 @@ export class RiskAnalyzerService {
     if (summary.lowFindings > 0) {
       explanation += `  - Low: ${summary.lowFindings}\n`;
     }
+
+    explanation += '\nFinding Types:\n';
+    explanation += `  - CVEs: ${cveFindings}\n`;
+    explanation += `  - Vulnerabilities: ${vulnerabilityFindings}\n`;
+    explanation += `  - Over-privileged: ${privilegeFindings}\n`;
+    explanation += `  - Community Reputation Signals: ${reputationFindings}\n`;
+    explanation += `  - Behavioral Patterns: ${behavioralFindings}\n`;
 
     explanation += '\nKey Risk Factors:\n';
     

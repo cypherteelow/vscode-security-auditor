@@ -98,7 +98,7 @@ export class PolicyManagerService {
   /**
    * Add extension to blocklist
    */
-  public async addToBlockList(extensionId: string): Promise<void> {
+  public async addToBlockList(extensionId: string, showNotification: boolean = true): Promise<void> {
     const config = vscode.workspace.getConfiguration('securityAuditor');
     const blockList = config.get<string[]>('blockedExtensions') || [];
     
@@ -110,9 +110,11 @@ export class PolicyManagerService {
       // Remove from allowlist if present
       await this.removeFromAllowList(extensionId);
 
-      vscode.window.showInformationMessage(
-        `Extension ${extensionId} has been blocked. Please disable it manually.`
-      );
+      if (showNotification) {
+        vscode.window.showInformationMessage(
+          `Extension ${extensionId} has been blocked. Please disable it manually.`
+        );
+      }
     }
   }
 
