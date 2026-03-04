@@ -2,6 +2,30 @@
 
 All notable changes to the "VSCode Security Auditor" extension will be documented in this file.
 
+## [Unreleased]
+
+### Added
+
+- Major dashboard UX and command-surface overhaul.
+- Interactive allowlist/blocklist management (non-JSON workflow).
+- Executive one-page markdown report generation and export.
+- Settings verification report with runtime evidence counters.
+- Risk-driver visibility improvements (CVE / Over-Privileged / Vulnerability).
+- Live intelligence enhancements for OSV, Marketplace, and GitHub signals.
+- Trusted-vendor profiling utility and internal HTTP utility.
+
+### Changed
+
+- Settings reorganized into clearer categories with centralized navigation.
+- Risk scoring and explainability improved with finding-type weighting.
+- Scan summaries and tree views now surface stronger risk-driver context.
+- Activity icon updated for Beylim branding.
+
+### Notes
+
+- For full release detail, see:
+  - `Docs/Beylim Extension Auditor - Release Notes.md`
+
 ## [0.1.0] - 2026-02-07
 
 ### Initial Release
