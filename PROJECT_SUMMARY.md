@@ -98,7 +98,9 @@ VSCode Security Auditor Extension/
 ├── .gitignore                        ✅ Git ignore rules
 ├── .vscodeignore                     ✅ Package exclusions
 ├── README.md                         ✅ Main documentation
-├── CHANGELOG.md                      ✅ Version history
+├── release-notes/
+│   ├── CHANGELOG.md                  ✅ Version history
+│   └── BSA Release Notes V0.2.md     ✅ Detailed release notes
 ├── LICENSE                           ✅ MIT License
 ├── INSTALL.md                        ✅ Installation guide
 └── QUICK_REFERENCE.md                ✅ Quick reference
@@ -235,7 +237,7 @@ All documentation is comprehensive and production-ready:
 - ✅ **USAGE_EXAMPLES.md**: Real-world scenarios
 - ✅ **INSTALL.md**: Setup instructions
 - ✅ **QUICK_REFERENCE.md**: Quick lookup guide
-- ✅ **CHANGELOG.md**: Version history
+- ✅ **release-notes/CHANGELOG.md**: Version history
 
 ## 🎯 Alignment with Specification
 

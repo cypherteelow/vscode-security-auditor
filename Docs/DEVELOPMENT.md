@@ -62,7 +62,9 @@ VSCode Security Auditor Extension/
 ├── .eslintrc.json          # ESLint configuration
 ├── .gitignore              # Git ignore rules
 ├── .vscodeignore           # Extension packaging exclusions
-├── CHANGELOG.md            # Version history
+├── release-notes/          # Release documentation
+│   ├── CHANGELOG.md        # Version history
+│   └── BSA Release Notes V0.2.md
 ├── package.json            # Extension manifest
 ├── README.md               # User documentation
 └── tsconfig.json           # TypeScript configuration
@@ -470,7 +472,7 @@ public async scanExtension(extensionInfo: ExtensionInfo): Promise<SecurityFindin
 When adding features:
 1. Update `README.md` for user-facing changes
 2. Update `ARCHITECTURE.md` for technical changes
-3. Update `CHANGELOG.md` with changes
+3. Update `release-notes/CHANGELOG.md` with changes
 4. Add JSDoc comments to new methods
 
 ## Resources

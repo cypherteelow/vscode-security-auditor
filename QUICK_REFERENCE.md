@@ -199,7 +199,7 @@ Watch out for:
 - **Docs/ARCHITECTURE.md**: Technical details
 - **Docs/DEVELOPMENT.md**: For developers
 - **INSTALL.md**: Installation and build
-- **CHANGELOG.md**: Version history
+- **release-notes/CHANGELOG.md**: Version history
 
 ## 🆘 Support
 
