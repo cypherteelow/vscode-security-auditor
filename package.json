@@ -2,7 +2,7 @@
   "name": "vscode-security-auditor",
   "displayName": "VSCode Security Auditor",
   "description": "Security scanner and monitor for VSCode extensions - detects malicious behavior, monitors runtime activity, and enforces security policies",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "security-tools",
   "icon": "media/security-icon.png",
   "repository": {
