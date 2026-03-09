@@ -221,10 +221,10 @@ export const MALICIOUS_PATTERNS: DetectionPattern[] = [
   {
     id: 'MAL_002',
     name: 'Reverse Shell',
-    pattern: /reverse.shell|backdoor|net\.createConnection.*exec/gi,
+    pattern: /\breverse[\s._-]?shell\b|net\.createConnection\s*\([^)]*\)\s*\.\s*pipe\s*\([^)]*(?:\/bin\/sh|\/bin\/bash|cmd\.exe|powershell\.exe)/gi,
     category: 'malicious-pattern',
     severity: 'critical',
-    description: 'Reverse shell or backdoor pattern detected',
+    description: 'Potential reverse-shell behavior pattern detected',
     confidence: 0.98
   },
   {

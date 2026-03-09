@@ -18,6 +18,16 @@ const TRUSTED_EXTENSION_PREFIXES = [
   'redhat.'
 ];
 
+export type TrustSource = 'builtin' | 'trusted-prefix' | 'trusted-publisher' | 'none';
+
+export interface TrustAssessment {
+  trusted: boolean;
+  source: TrustSource;
+  reason: string;
+  matchedPrefix?: string;
+  matchedPublisher?: string;
+}
+
 export interface CveDependencyRule {
   packageName: string;
   vulnerableRange: string;
@@ -54,32 +64,68 @@ export const KNOWN_CVE_DEPENDENCIES: CveDependencyRule[] = [
   }
 ];
 
+function getTrustedPublisherMatch(normalizedPublisher: string): string | undefined {
+  if (!normalizedPublisher) {
+    return undefined;
+  }
+
+  if (TRUSTED_PUBLISHERS.has(normalizedPublisher)) {
+    return normalizedPublisher;
+  }
+
+  for (const publisher of TRUSTED_PUBLISHERS) {
+    if (normalizedPublisher.startsWith(`${publisher}.`) || normalizedPublisher.includes(publisher)) {
+      return publisher;
+    }
+  }
+
+  return undefined;
+}
+
+export function getTrustAssessment(extensionInfo: ExtensionInfo): TrustAssessment {
+  const extensionId = (extensionInfo?.id || '').toLowerCase();
+  const publisher = (extensionInfo?.publisher || '').toLowerCase();
+
+  if (extensionInfo?.isBuiltin) {
+    return {
+      trusted: true,
+      source: 'builtin',
+      reason: 'Built-in VS Code extension'
+    };
+  }
+
+  const matchedPrefix = TRUSTED_EXTENSION_PREFIXES.find(prefix => extensionId.startsWith(prefix));
+  if (matchedPrefix) {
+    return {
+      trusted: true,
+      source: 'trusted-prefix',
+      reason: `Trusted extension namespace match (${matchedPrefix})`,
+      matchedPrefix
+    };
+  }
+
+  const matchedPublisher = getTrustedPublisherMatch(publisher);
+  if (matchedPublisher) {
+    return {
+      trusted: true,
+      source: 'trusted-publisher',
+      reason: `Trusted publisher profile match (${matchedPublisher})`,
+      matchedPublisher
+    };
+  }
+
+  return {
+    trusted: false,
+    source: 'none',
+    reason: 'Publisher/extension is not in the trusted profile set'
+  };
+}
+
 export function isTrustedPublisher(publisher: string): boolean {
   const normalized = (publisher || '').toLowerCase();
-  if (!normalized) {
-    return false;
-  }
-
-  if (TRUSTED_PUBLISHERS.has(normalized)) {
-    return true;
-  }
-
-  return Array.from(TRUSTED_PUBLISHERS).some(p => normalized.startsWith(`${p}.`) || normalized.includes(p));
+  return !!getTrustedPublisherMatch(normalized);
 }
 
 export function isTrustedExtension(extensionInfo: ExtensionInfo): boolean {
-  const extensionId = (extensionInfo?.id || '').toLowerCase();
-  if (!extensionId) {
-    return false;
-  }
-
-  if (extensionInfo.isBuiltin) {
-    return true;
-  }
-
-  if (TRUSTED_EXTENSION_PREFIXES.some(prefix => extensionId.startsWith(prefix))) {
-    return true;
-  }
-
-  return isTrustedPublisher(extensionInfo.publisher || '');
+  return getTrustAssessment(extensionInfo).trusted;
 }

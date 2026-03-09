@@ -6,6 +6,38 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 - Reserved for upcoming changes.
 
+## [0.3.1] - 2026-03-08
+
+### Added
+
+- Detailed trust classification output in extension details (`built-in`, trusted namespace, trusted publisher, or untrusted).
+- "Top weighted findings" mini-table in extension details for faster risk-driver triage.
+- Self-extension scan safeguard to prevent BEYLIM from flagging its own detector implementation as malicious.
+
+### Changed
+
+- Hover-inline action clutter removed from Scan Results tree items; actions remain available via context menu.
+- Risk explanation content shifted from formula-heavy presentation to concise interpretation guidance.
+- Reports Center wording updated from "Pinned folders" to settings-driven "History folders"/"Configured Folder" language.
+- Documentation expanded with clearer operator paths for opening extension details and handling report-history folder configuration.
+
+### Fixed
+
+- Resolved false-positive critical findings on BEYLIM itself caused by self-referential pattern matching.
+- Tightened reverse-shell signature matching to reduce broad keyword-triggered false positives.
+- Added defensive argument handling and detail-scan fallback improvements for extension-detail workflows.
+
+### Operator Impact
+
+- BEYLIM no longer appears as critical due to self-scan pattern artifacts and should surface as SAFE unless future logic explicitly changes this policy.
+- Extension detail investigations are easier to interpret with direct top-driver visibility and clearer trust context.
+- Scan Results UX is cleaner by default without hover-inline command noise.
+
+### Notes
+
+- For expanded patch detail, see:
+  - `BSA Release Notes V0.3.1.md`
+
 ## [0.3.0] - 2026-03-08
 
 ### Added

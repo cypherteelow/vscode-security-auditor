@@ -19,7 +19,7 @@ import {
   ScanTrendSummary
 } from './types';
 import { countFindingsByType, getVulnerabilityExposureCount, resolveFindingType } from './utils/findingType';
-import { isTrustedExtension } from './utils/trustProfiles';
+import { getTrustAssessment, isTrustedExtension } from './utils/trustProfiles';
 import {
   cleanupExpiredSuppressions,
   parseSuppressionConfig,
@@ -108,7 +108,7 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Initialize services
   discoveryService = new ExtensionDiscoveryService();
-  scannerService = new StaticScannerService();
+  scannerService = new StaticScannerService(context.extension.id);
   riskAnalyzer = new RiskAnalyzerService();
   runtimeMonitor = new RuntimeMonitorService();
   reportGenerator = new ReportGeneratorService();
@@ -1091,13 +1091,16 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo, providedScanRe
   const explanation = riskAnalyzer.explainRiskScore(scanResult);
   const actions = riskAnalyzer.getRecommendedActions(scanResult);
   const policyRecommendation = policyManager.getEnforcementRecommendation(extensionInfo);
-  const trusted = isTrustedExtension(extensionInfo);
+  const trustAssessment = getTrustAssessment(extensionInfo);
+  const topFindingContributions = riskAnalyzer.getTopFindingContributions(scanResult.findings, 3);
 
   let content = `# Security Analysis: ${extensionDisplayName}\n\n`;
   content += `**Publisher:** ${extensionInfo.publisher}\n`;
   content += `**Version:** ${extensionInfo.version}\n`;
   content += `**Extension ID:** ${extensionInfo.id}\n\n`;
-  content += `**Trusted Vendor Profile:** ${trusted ? 'Yes' : 'No'}\n\n`;
+  content += `**Built-in VS Code Extension:** ${extensionInfo.isBuiltin ? 'Yes' : 'No'}\n`;
+  content += `**Trusted Vendor Profile:** ${trustAssessment.trusted ? 'Yes' : 'No'}\n`;
+  content += `**Vendor Classification:** ${trustAssessment.reason}\n\n`;
 
   const communitySignals = extensionInfo.communitySignals || (extensionInfo.communityReputation ? [extensionInfo.communityReputation] : []);
 
@@ -1229,10 +1232,13 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo, providedScanRe
     }
   );
 
+  const detailsBodyHtml = markdownToHtmlBlocks(content)
+    + renderTopFindingContributionsHtml(scanResult.riskLevel, topFindingContributions);
+
   detailsPanel.webview.html = buildHtmlPanelDocument(
     panelTitle,
     'Technical analysis and security evidence for this extension.',
-    markdownToHtmlBlocks(content)
+    detailsBodyHtml
   );
 }
 
@@ -2250,6 +2256,49 @@ function buildHtmlPanelDocument(title: string, subtitle: string, bodyHtml: strin
     strong {
       color: var(--ink-900);
     }
+
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 8px 0;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      background: #fbfdff;
+    }
+
+    .score-driver-table {
+      width: 100%;
+      border-collapse: collapse;
+      min-width: 720px;
+    }
+
+    .score-driver-table th,
+    .score-driver-table td {
+      padding: 8px;
+      border-bottom: 1px solid var(--line);
+      text-align: left;
+      font-size: 12px;
+      color: var(--ink-700);
+      vertical-align: top;
+    }
+
+    .score-driver-table th {
+      background: #f1f6fb;
+      color: var(--ink-900);
+      font-weight: 700;
+      position: sticky;
+      top: 0;
+    }
+
+    .score-driver-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    .table-note {
+      font-size: 12px;
+      color: var(--ink-500);
+      margin-top: 4px;
+    }
   </style>
 </head>
 <body>
@@ -2326,6 +2375,84 @@ function markdownToHtmlBlocks(markdown: string): string {
 
   closeList();
   return htmlParts.join('\n');
+}
+
+function renderTopFindingContributionsHtml(
+  riskLevel: RiskLevel,
+  contributions: Array<{
+    findingId: string;
+    title: string;
+    type: FindingType;
+    severity: string;
+    confidence: number;
+    weightedValue: number;
+  }>
+): string {
+  if (contributions.length === 0) {
+    return '';
+  }
+
+  const highOrCritical = riskLevel === RiskLevel.HIGH || riskLevel === RiskLevel.CRITICAL;
+  const heading = highOrCritical
+    ? 'Why This Is High/Critical Right Now'
+    : 'Top Finding Contributions';
+
+  const intro = highOrCritical
+    ? 'Top weighted findings that are driving this extension into higher risk levels.'
+    : 'Top weighted findings contributing to this extension risk score.';
+
+  const rows = contributions
+    .map((entry, index) => {
+      const confidencePercent = `${Math.round(entry.confidence * 100)}%`;
+      return `<tr>
+  <td>${index + 1}</td>
+  <td>${escapeHtml(entry.findingId)}</td>
+  <td>${escapeHtml(entry.title)}</td>
+  <td>${escapeHtml(toFindingTypeLabel(entry.type))}</td>
+  <td>${escapeHtml(String(entry.severity).toUpperCase())}</td>
+  <td>${escapeHtml(confidencePercent)}</td>
+  <td>${entry.weightedValue.toFixed(2)}</td>
+</tr>`;
+    })
+    .join('\n');
+
+  return `<h3>${escapeHtml(heading)}</h3>
+<p>${escapeHtml(intro)}</p>
+<div class="table-wrap">
+  <table class="score-driver-table">
+    <thead>
+      <tr>
+        <th>#</th>
+        <th>ID</th>
+        <th>Finding</th>
+        <th>Type</th>
+        <th>Severity</th>
+        <th>Confidence</th>
+        <th>Weighted Value</th>
+      </tr>
+    </thead>
+    <tbody>
+${rows}
+    </tbody>
+  </table>
+</div>
+<p class="table-note">Weighted Value reflects internal finding weighting before extension-level adjustments.</p>`;
+}
+
+function toFindingTypeLabel(type: FindingType): string {
+  switch (type) {
+    case FindingType.CVE:
+      return 'CVE';
+    case FindingType.VULNERABILITY:
+      return 'Vulnerability';
+    case FindingType.OVER_PRIVILEGED:
+      return 'Over-Privileged';
+    case FindingType.REPUTATION:
+      return 'Reputation';
+    case FindingType.BEHAVIORAL:
+    default:
+      return 'Behavioral';
+  }
 }
 
 function formatInlineMarkdown(text: string): string {

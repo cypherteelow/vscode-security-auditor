@@ -141,8 +141,9 @@ Access all commands via Command Palette (`Ctrl+Shift+P`):
 - Lists top risk extensions with actionable recommendations
 
 **5. View Extension Details**
-- Click any extension in the panel, or
-- Use command to select an extension
+- Open Activity Bar -> **BEYLIM VSC Scanner** -> **Scan Results**
+- Click any extension row, or right-click and choose **View Extension Details (HTML)**
+- You can also run command: `BEYLIM VSC Scanner: View Extension Details (HTML)`
 - Shows detailed findings
 - Provides recommendations
 
@@ -520,6 +521,7 @@ Notes:
 - `reportArchiveFolder`: target location for the **Archive** action.
 - Relative paths are resolved from the first workspace folder.
 - Absolute paths and environment variables are supported.
+- There is no in-dashboard "pin folder" action; use `reportHistoryFolders` in Settings.
 
 ### Report Scheduling
 

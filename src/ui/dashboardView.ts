@@ -774,7 +774,7 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
       <div class="hero-badges">
         <span class="badge">Last scan: ${this.escapeHtml(lastScanLabel)}</span>
         <span class="badge">Saved reports: ${reportHistory.length}</span>
-        <span class="badge">Pinned folders: ${configuredHistoryFolders.length}</span>
+        <span class="badge">History folders: ${configuredHistoryFolders.length}</span>
       </div>
     </section>
 
@@ -866,6 +866,9 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
       </div>
 
       <div class="section-title">Past Reports</div>
+      <div class="report-panel-copy">
+        Additional external folders come from <code>securityAuditor.reportHistoryFolders</code> in Settings.
+      </div>
       <div class="report-toolbar">
         <input id="reportSearch" class="search-input" type="text" placeholder="Search reports by name, date, folder, or format" />
         <div class="toolbar-selects">
@@ -1327,7 +1330,7 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
     }
 
     const folderName = path.basename(matchingFolder) || matchingFolder;
-    return `Pinned Folder (${folderName})`;
+    return `Configured Folder (${folderName})`;
   }
 
   private getReportTypeInfo(fileName: string, includeTrackedExport: boolean): { label: string; key: ReportTypeKey } {

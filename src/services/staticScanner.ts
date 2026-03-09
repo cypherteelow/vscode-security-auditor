@@ -43,6 +43,8 @@ export class StaticScannerService {
   private activeTelemetry: ScannerTelemetrySnapshot = this.createTelemetrySnapshot();
   private lastTelemetry: ScannerTelemetrySnapshot = this.createTelemetrySnapshot();
 
+  constructor(private readonly selfExtensionId?: string) {}
+
   public startTelemetrySession(): void {
     this.activeTelemetry = this.createTelemetrySnapshot();
   }
@@ -94,6 +96,17 @@ export class StaticScannerService {
   public async scanExtension(extensionInfo: ExtensionInfo): Promise<SecurityFinding[]> {
     console.log(`Starting static scan of extension: ${extensionInfo.id}`);
     this.activeTelemetry.scannedExtensions += 1;
+
+    if (this.isSelfExtension(extensionInfo)) {
+      // Do not self-flag scanner implementation internals as malicious behavior.
+      // This avoids false positives from detector rule strings in this codebase.
+      this.scanCache.set(extensionInfo.id, {
+        cacheKey: this.buildScanCacheKey(extensionInfo),
+        cachedAt: Date.now(),
+        findings: []
+      });
+      return [];
+    }
 
     const cacheKey = this.buildScanCacheKey(extensionInfo);
     const cachedEntry = this.scanCache.get(extensionInfo.id);
@@ -1103,6 +1116,14 @@ export class StaticScannerService {
       findings: filteredFindings,
       suppressedCount: findings.length - filteredFindings.length
     };
+  }
+
+  private isSelfExtension(extensionInfo: ExtensionInfo): boolean {
+    if (!this.selfExtensionId) {
+      return false;
+    }
+
+    return (extensionInfo.id || '').toLowerCase() === this.selfExtensionId.toLowerCase();
   }
 
   /**

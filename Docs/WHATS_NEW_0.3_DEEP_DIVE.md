@@ -33,10 +33,15 @@ flowchart LR
 - You can inspect a single extension without needing a full scan first.
 
 **How to use**:
-1. Open the BEYLIM tree view.
-2. Click an extension that has not been scanned in this session.
-3. Wait for the details scan progress notification.
+1. Open Activity Bar -> **BEYLIM VSC Scanner** -> **Scan Results**.
+2. Select an extension row (or right-click it and choose **View Extension Details (HTML)**).
+3. If that extension is not yet cached, wait for the on-demand details scan notification.
 4. Review the generated details panel.
+
+**Where this appears in VS Code**:
+- Sidebar container: `BEYLIM VSC Scanner`
+- View name: `Scan Results`
+- Command name: `BEYLIM VSC Scanner: View Extension Details (HTML)`
 
 **Success criteria**:
 - You see a details panel instead of a "not scanned" dead end.
@@ -198,6 +203,33 @@ flowchart TD
 **Success criteria**:
 - Repeat scans complete faster when extension state is unchanged.
 
+### 2.9 Risk Scoring Interpretation and Trusted Vendor Context
+
+**What changed**:
+- Extension details now include concise scoring context and vendor trust classification text.
+- Extension details now include a top weighted findings mini-table for immediate risk-driver visibility.
+
+**Why it matters**:
+- Teams can see exactly why an extension is HIGH/CRITICAL even when publisher is well known.
+
+**How scoring is presented**:
+1. Score is shown as a normalized `0-100` prioritization signal.
+2. Findings are weighted by severity, confidence, and risk type.
+3. Extension context and category effects are reflected in the final result.
+4. Top weighted findings are shown so reviewers can immediately see key drivers.
+
+**Risk thresholds**:
+- `SAFE 0-19`
+- `LOW 20-39`
+- `MEDIUM 40-59`
+- `HIGH 60-79`
+- `CRITICAL 80-100`
+
+**Trusted vendor behavior**:
+- Built-in VS Code extensions and trusted vendors receive multiplier reductions.
+- Trust reduces score; it does not zero out severe findings.
+- CVEs and high-risk behavioral findings can still drive trusted extensions to HIGH/CRITICAL.
+
 ## 3) Reports Center Workflows
 
 ### 3.1 Export Workflows
@@ -228,6 +260,10 @@ Past Reports aggregates from:
 - workspace report files
 - configured `securityAuditor.reportHistoryFolders`
 - tracked export history from current extension session data
+
+Notes:
+- There is no "pin folder" button in Reports Center.
+- External folders are configured in settings via `securityAuditor.reportHistoryFolders`.
 
 ```mermaid
 flowchart LR

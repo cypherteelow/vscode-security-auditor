@@ -306,6 +306,7 @@ Configure the extension via VSCode settings (`File > Preferences > Settings` or 
 
 - `reportHistoryFolders` supports absolute paths, relative paths, and environment variables.
 - Relative paths resolve from the first workspace folder.
+- There is no in-dashboard "pin folder" button; additional folders are set with `securityAuditor.reportHistoryFolders`.
 
 ## 🎯 Risk Levels
 
@@ -320,6 +321,14 @@ Risk levels are based on finding drivers (for example CVEs, over-privileged perm
 | 🟡 **MEDIUM** | 40-59 | Moderate concerns, review recommended |
 | 🟠 **HIGH** | 60-79 | Significant concerns, careful review required |
 | 🔴 **CRITICAL** | 80-100 | Severe security risks, immediate action required |
+
+### Score Interpretation
+
+- Scores are normalized to `0..100` for prioritization.
+- Scoring reflects finding severity, confidence, risk type, and extension context.
+- The extension details view shows top weighted findings to explain major risk drivers.
+
+Trusted/built-in extensions get multiplier reductions, but severe findings (especially CVE/high-risk behavioral) can still produce HIGH/CRITICAL scores.
 
 ## 🔍 Detection Categories
 

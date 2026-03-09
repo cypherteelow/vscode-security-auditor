@@ -10,7 +10,7 @@ import {
   RiskScoreBreakdown,
   RiskTypeContributions
 } from '../types';
-import { isTrustedExtension } from '../utils/trustProfiles';
+import { getTrustAssessment, isTrustedExtension } from '../utils/trustProfiles';
 import * as vscode from 'vscode';
 
 /**
@@ -26,6 +26,41 @@ export class RiskAnalyzerService {
 
   public getRiskScoreBreakdown(extensionInfo: ExtensionInfo, findings: SecurityFinding[]): RiskScoreBreakdown {
     return this.buildRiskScoreBreakdown(extensionInfo, findings);
+  }
+
+  /**
+   * Return top individual finding contributions used to build risk score context.
+   * This is intentionally pre-multiplier (before extension characteristic scaling).
+   */
+  public getTopFindingContributions(
+    findings: SecurityFinding[],
+    limit: number = 3
+  ): Array<{
+    findingId: string;
+    title: string;
+    type: FindingType;
+    severity: Severity;
+    confidence: number;
+    weightedValue: number;
+  }> {
+    const normalizedLimit = Math.max(1, Math.floor(limit));
+
+    return [...findings]
+      .map(finding => {
+        const type = this.getFindingType(finding);
+        const weightedValue = this.getSeverityScore(finding.severity) * finding.confidence * this.getFindingTypeWeight(type);
+
+        return {
+          findingId: finding.id,
+          title: finding.title,
+          type,
+          severity: finding.severity,
+          confidence: finding.confidence,
+          weightedValue: Number(weightedValue.toFixed(2))
+        };
+      })
+      .sort((left, right) => right.weightedValue - left.weightedValue)
+      .slice(0, normalizedLimit);
   }
 
   /**
@@ -377,14 +412,73 @@ export class RiskAnalyzerService {
    */
   public explainRiskScore(scanResult: ScanResult): string {
     const { riskScore, riskLevel, findings, summary } = scanResult;
+    const trustAssessment = getTrustAssessment(scanResult.extensionInfo);
+    const trustSensitivity = this.getTrustedVendorSensitivity();
     const cveFindings = findings.filter(f => this.getFindingType(f) === FindingType.CVE).length;
     const vulnerabilityFindings = findings.filter(f => this.getFindingType(f) === FindingType.VULNERABILITY).length;
     const vulnerabilityExposure = cveFindings + vulnerabilityFindings;
     const privilegeFindings = findings.filter(f => this.getFindingType(f) === FindingType.OVER_PRIVILEGED).length;
     const reputationFindings = findings.filter(f => this.getFindingType(f) === FindingType.REPUTATION).length;
     const behavioralFindings = findings.filter(f => this.getFindingType(f) === FindingType.BEHAVIORAL).length;
+    const hasCveOrHighRiskBehavioral = findings.some(finding =>
+      this.getFindingType(finding) === FindingType.CVE
+      || (this.getFindingType(finding) === FindingType.BEHAVIORAL
+        && (finding.severity === Severity.HIGH || finding.severity === Severity.CRITICAL))
+    );
+
+    const trustedVendorFactor = trustSensitivity === 'strict'
+      ? 0.85
+      : trustSensitivity === 'lenient'
+        ? 0.6
+        : 0.7;
+
+    const additionalTrustFactor = trustSensitivity === 'strict'
+      ? 0.9
+      : trustSensitivity === 'lenient'
+        ? 0.6
+        : 0.7;
+
+    const typeContributionEntries = scanResult.riskBreakdown
+      ? [
+        { name: 'CVE', value: scanResult.riskBreakdown.typeContributions.cve },
+        { name: 'Vulnerability', value: scanResult.riskBreakdown.typeContributions.vulnerability },
+        { name: 'Over-Privileged', value: scanResult.riskBreakdown.typeContributions.overPrivileged },
+        { name: 'Behavioral', value: scanResult.riskBreakdown.typeContributions.behavioral },
+        { name: 'Reputation', value: scanResult.riskBreakdown.typeContributions.reputation }
+      ].sort((left, right) => right.value - left.value)
+      : [];
     
     let explanation = `Risk Level: ${riskLevel.toUpperCase()} (Score: ${riskScore}/100)\n\n`;
+
+    explanation += 'Risk Thresholds:\n';
+    explanation += '  - SAFE: 0-19\n';
+    explanation += '  - LOW: 20-39\n';
+    explanation += '  - MEDIUM: 40-59\n';
+    explanation += '  - HIGH: 60-79\n';
+    explanation += '  - CRITICAL: 80-100\n\n';
+
+    explanation += 'Score Model Summary:\n';
+    explanation += '  - Score combines finding severity, confidence, and risk type, then applies extension context and category effects\n';
+    explanation += '  - Final score is normalized to 0-100 for prioritization\n\n';
+
+    explanation += 'Vendor/Trust Context:\n';
+    explanation += `  - Built-in VS Code extension: ${scanResult.extensionInfo.isBuiltin ? 'Yes (x0.5 built-in factor applied)' : 'No'}\n`;
+    explanation += `  - Trusted profile: ${trustAssessment.trusted ? 'Yes' : 'No'}\n`;
+    explanation += `  - Classification: ${trustAssessment.reason}\n`;
+    if (trustAssessment.trusted) {
+      explanation += `  - Trusted vendor sensitivity (${trustSensitivity}) factor: x${trustedVendorFactor}\n`;
+      if (!hasCveOrHighRiskBehavioral) {
+        explanation += `  - Additional trusted factor (no CVE/high-risk behavioral findings): x${additionalTrustFactor}\n`;
+      } else {
+        explanation += '  - Additional trusted factor skipped due CVE or high-risk behavioral findings\n';
+      }
+    }
+
+    if (trustAssessment.trusted && (riskLevel === RiskLevel.HIGH || riskLevel === RiskLevel.CRITICAL)) {
+      explanation += '  - Note: Trusted/built-in status lowers score but does not override serious findings\n';
+    }
+
+    explanation += '\n';
     
     explanation += `Total Findings: ${summary.totalFindings}\n`;
     if (summary.criticalFindings > 0) {
@@ -410,6 +504,7 @@ export class RiskAnalyzerService {
 
     if (scanResult.riskBreakdown) {
       explanation += '\nScore Breakdown:\n';
+      explanation += `  - Weighted findings sum: ${scanResult.riskBreakdown.weightedFindingScore}\n`;
       explanation += `  - CVE weighted contribution: ${scanResult.riskBreakdown.typeContributions.cve}\n`;
       explanation += `  - Vulnerability weighted contribution: ${scanResult.riskBreakdown.typeContributions.vulnerability}\n`;
       explanation += `  - Over-privileged weighted contribution: ${scanResult.riskBreakdown.typeContributions.overPrivileged}\n`;
@@ -418,6 +513,16 @@ export class RiskAnalyzerService {
       explanation += `  - Characteristics multiplier: x${scanResult.riskBreakdown.characteristicsMultiplier}\n`;
       explanation += `  - Category bonus: +${scanResult.riskBreakdown.categoryBonus}\n`;
       explanation += `  - Raw score before clamp: ${scanResult.riskBreakdown.preNormalizationScore}\n`;
+
+      if (typeContributionEntries.length > 0) {
+        explanation += '  - Top score drivers: '
+          + typeContributionEntries
+            .filter(entry => entry.value > 0)
+            .slice(0, 3)
+            .map(entry => `${entry.name} (${entry.value})`)
+            .join(', ')
+          + '\n';
+      }
     }
 
     explanation += '\nKey Risk Factors:\n';

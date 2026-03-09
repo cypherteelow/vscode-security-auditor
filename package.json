@@ -2,7 +2,7 @@
   "name": "vscode-security-auditor",
   "displayName": "BEYLIM VSC Scanner",
   "description": "Security scanner and monitor for VSCode extensions - detects malicious behavior, monitors runtime activity, and enforces security policies",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "publisher": "security-tools",
   "icon": "media/security-icon.png",
   "repository": {
@@ -163,32 +163,32 @@
         {
           "command": "vscode-security-auditor.viewExtensionDetails",
           "when": "view == securityAuditorView && viewItem == extension",
-          "group": "inline@1"
+          "group": "navigation@1"
           },
           {
             "command": "vscode-security-auditor.showExtensionReport",
             "when": "view == securityAuditorView && viewItem == extension",
-            "group": "inline@2"
+            "group": "navigation@2"
           },
           {
             "command": "vscode-security-auditor.exportExtensionReport",
             "when": "view == securityAuditorView && viewItem == extension",
-            "group": "inline@3"
+            "group": "navigation@3"
           },
           {
             "command": "vscode-security-auditor.suppressFinding",
             "when": "view == securityAuditorView && viewItem == extension",
-            "group": "inline@4"
+            "group": "navigation@4"
         },
         {
           "command": "vscode-security-auditor.unblockExtension",
           "when": "view == securityAuditorView && viewItem == blockedExtensionInstalled",
-          "group": "inline@1"
+          "group": "navigation@1"
         },
         {
           "command": "vscode-security-auditor.unblockExtension",
           "when": "view == securityAuditorView && viewItem == blockedExtensionMissing",
-          "group": "inline@1"
+          "group": "navigation@1"
         }
       ]
     },
