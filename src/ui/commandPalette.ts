@@ -10,46 +10,53 @@ export interface CommandItem {
 
 const AVAILABLE_COMMANDS: CommandItem[] = [
   {
-    command: 'vscode-security-auditor.openDashboard',
-    title: 'Open Security Dashboard',
-    description: 'Focus the Security Auditor sidebar panel',
-    icon: 'shield',
-    category: 'Navigation'
-  },
-  {
     command: 'vscode-security-auditor.scanAllExtensions',
     title: 'Scan All Extensions',
     description: 'Perform security scan on all installed extensions',
     icon: 'scanner',
-    category: 'Scanning'
+    category: 'Quick Actions'
+  },
+  {
+    command: 'vscode-security-auditor.scanExtension',
+    title: 'Scan Specific Extension',
+    description: 'Choose one extension and run a targeted security scan',
+    icon: 'target',
+    category: 'Quick Actions'
   },
   {
     command: 'vscode-security-auditor.showReport',
-    title: 'Show Security Report',
-    description: 'View the detailed security report for scanned extensions',
+    title: 'View Report (All Extensions)',
+    description: 'Open the full security report covering all scanned extensions',
     icon: 'document',
-    category: 'Reports'
+    category: 'Quick Actions'
   },
   {
-    command: 'vscode-security-auditor.showExecutiveView',
-    title: 'Show Executive View',
-    description: 'Open a one-page summary for security and leadership reviews',
-    icon: 'preview',
-    category: 'Reports'
+    command: 'vscode-security-auditor.showExtensionReport',
+    title: 'View Report (Specific Extension)',
+    description: 'Pick one scanned extension and open its detailed report',
+    icon: 'file-code',
+    category: 'Quick Actions'
   },
   {
-    command: 'vscode-security-auditor.exportExecutiveView',
-    title: 'Export Executive View',
-    description: 'Save the one-page executive summary as Markdown',
-    icon: 'export',
-    category: 'Reports'
+    command: 'vscode-security-auditor.openSettings',
+    title: 'Open Security Settings',
+    description: 'Open extension settings for policy and scanner configuration',
+    icon: 'gear',
+    category: 'Quick Actions'
   },
   {
-    command: 'vscode-security-auditor.verifySettings',
-    title: 'Verify Settings Effectiveness',
-    description: 'Show runtime proof that configuration toggles are affecting scanner behavior',
-    icon: 'beaker',
-    category: 'Configuration'
+    command: 'vscode-security-auditor.showTrendView',
+    title: 'Show Trend View',
+    description: 'View risk movement and deltas since previous scans',
+    icon: 'graph',
+    category: 'Quick Actions'
+  },
+  {
+    command: 'vscode-security-auditor.suppressFinding',
+    title: 'Suppress Finding (Timed)',
+    description: 'Suppress a finding ID for one extension with an expiration window',
+    icon: 'mute',
+    category: 'Quick Actions'
   }
 ];
 

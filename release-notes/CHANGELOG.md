@@ -1,30 +1,39 @@
 # Change Log
 
-All notable changes to the "VSCode Security Auditor" extension will be documented in this file.
+All notable changes to the "BEYLIM VSC Scanner" extension will be documented in this file.
 
 ## [Unreleased]
 
+- Reserved for upcoming changes.
+
+## [0.3.0] - 2026-03-08
+
 ### Added
 
-- Major dashboard UX and command-surface overhaul.
-- Interactive allowlist/blocklist management (non-JSON workflow).
-- Executive one-page markdown report generation and export.
-- Settings verification report with runtime evidence counters.
-- Risk-driver visibility improvements (CVE / Over-Privileged / Vulnerability).
-- Live intelligence enhancements for OSV, Marketplace, and GitHub signals.
-- Trusted-vendor profiling utility and internal HTTP utility.
+- BEYLIM VSC Scanner branding across command surfaces and user documentation.
+- Explainable risk score contribution breakdowns by finding type.
+- Risk trend snapshot persistence and trend view deltas.
+- Timed finding suppression workflow with expiration handling.
+- Allowlisted high-risk escalation alerts.
+- Incremental scan cache controls and cache telemetry counters.
+- Policy-aware tree grouping regression tests.
 
 ### Changed
 
-- Settings reorganized into clearer categories with centralized navigation.
-- Risk scoring and explainability improved with finding-type weighting.
-- Scan summaries and tree views now surface stronger risk-driver context.
-- Activity icon updated for Beylim branding.
+- Dashboard and report workflows refined with clearer action paths.
+- Command naming aligned with BEYLIM VSC Scanner prefix.
+- Documentation expanded with visual diagrams and 0.3.0 operational guidance.
+
+### Fixed
+
+- Scan state can recover from stale in-progress locks.
+- Policy/enforcement prompts no longer block scan completion flow.
+- "View Extension Details" now performs on-demand scan fallback when required.
 
 ### Notes
 
 - For full release detail, see:
-  - `BSA Release Notes V0.2.md`
+  - `BSA Release Notes V0.3.md`
 
 ## [0.1.0] - 2026-02-07
 
@@ -151,3 +160,4 @@ All notable changes to the "VSCode Security Auditor" extension will be documente
 - Team collaboration features
 - CI/CD integration
 - Enterprise policy synchronization
+

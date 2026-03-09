@@ -1,8 +1,8 @@
 {
   "name": "vscode-security-auditor",
-  "displayName": "VSCode Security Auditor",
+  "displayName": "BEYLIM VSC Scanner",
   "description": "Security scanner and monitor for VSCode extensions - detects malicious behavior, monitors runtime activity, and enforces security policies",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "security-tools",
   "icon": "media/security-icon.png",
   "repository": {
@@ -35,74 +35,94 @@
     "commands": [
       {
         "command": "vscode-security-auditor.scanAllExtensions",
-        "title": "Security Auditor: Scan All Extensions"
+        "title": "BEYLIM VSC Scanner: Scan All Extensions"
       },
       {
         "command": "vscode-security-auditor.scanExtension",
-        "title": "Security Auditor: Scan Specific Extension"
+        "title": "BEYLIM VSC Scanner: Scan Specific Extension"
       },
       {
         "command": "vscode-security-auditor.showReport",
-        "title": "Security Auditor: Show Security Report"
+        "title": "BEYLIM VSC Scanner: Show Security Report"
       },
       {
         "command": "vscode-security-auditor.showExecutiveView",
-        "title": "Security Auditor: Show Executive View"
+        "title": "BEYLIM VSC Scanner: Show Executive View (HTML)"
+      },
+      {
+        "command": "vscode-security-auditor.showExtensionReport",
+        "title": "BEYLIM VSC Scanner: Show Extension Breakdown (HTML)"
       },
       {
         "command": "vscode-security-auditor.exportReport",
-        "title": "Security Auditor: Export Report"
+        "title": "BEYLIM VSC Scanner: Export Report"
       },
       {
         "command": "vscode-security-auditor.exportExecutiveView",
-        "title": "Security Auditor: Export Executive View"
+        "title": "BEYLIM VSC Scanner: Export Executive View"
+      },
+      {
+        "command": "vscode-security-auditor.exportExtensionReport",
+        "title": "BEYLIM VSC Scanner: Export Extension Breakdown (HTML)"
       },
       {
         "command": "vscode-security-auditor.refreshExtensions",
-        "title": "Security Auditor: Refresh Extension List"
+        "title": "BEYLIM VSC Scanner: Refresh Extension List"
       },
       {
         "command": "vscode-security-auditor.viewExtensionDetails",
-        "title": "Security Auditor: View Extension Details"
+        "title": "BEYLIM VSC Scanner: View Extension Details (HTML)"
       },
       {
         "command": "vscode-security-auditor.blockExtension",
-        "title": "Security Auditor: Block Extension"
+        "title": "BEYLIM VSC Scanner: Block Extension"
       },
       {
         "command": "vscode-security-auditor.allowExtension",
-        "title": "Security Auditor: Allow Extension"
+        "title": "BEYLIM VSC Scanner: Allow Extension"
+      },
+      {
+        "command": "vscode-security-auditor.unblockExtension",
+        "title": "BEYLIM VSC Scanner: Unblock Extension"
       },
       {
         "command": "vscode-security-auditor.openSettings",
-        "title": "Security Auditor: Open Settings"
+        "title": "BEYLIM VSC Scanner: Open Settings"
       },
       {
         "command": "vscode-security-auditor.openDashboard",
-        "title": "Security Auditor: Open Dashboard"
+        "title": "BEYLIM VSC Scanner: Open Dashboard"
       },
       {
         "command": "vscode-security-auditor.manageAllowList",
-        "title": "Security Auditor: Manage Allowlist"
+        "title": "BEYLIM VSC Scanner: Manage Allowlist"
       },
       {
         "command": "vscode-security-auditor.manageBlockList",
-        "title": "Security Auditor: Manage Blocklist"
+        "title": "BEYLIM VSC Scanner: Manage Blocklist"
       },
       {
         "command": "vscode-security-auditor.explainScanModel",
-        "title": "Security Auditor: How Scanning Works"
+        "title": "BEYLIM VSC Scanner: How Scanning Works"
       },
       {
         "command": "vscode-security-auditor.verifySettings",
-        "title": "Security Auditor: Verify Settings Effectiveness"
+        "title": "BEYLIM VSC Scanner: Verify Settings Effectiveness"
+      },
+      {
+        "command": "vscode-security-auditor.showTrendView",
+        "title": "BEYLIM VSC Scanner: Show Risk Trend View"
+      },
+      {
+        "command": "vscode-security-auditor.suppressFinding",
+        "title": "BEYLIM VSC Scanner: Suppress Finding (Timed)"
       }
     ],
     "viewsContainers": {
       "activitybar": [
         {
           "id": "securityAuditorPanel",
-          "title": "Security Auditor",
+          "title": "BEYLIM VSC Scanner",
           "icon": "media/Beylim_Security_Audit.svg"
         }
       ]
@@ -111,7 +131,8 @@
       "securityAuditorPanel": [
         {
           "id": "securityDashboardView",
-          "name": "Dashboard"
+          "name": "Dashboard",
+          "type": "webview"
         },
         {
           "id": "securityAuditorView",
@@ -130,11 +151,11 @@
       },
       {
         "view": "commandPaletteView",
-        "contents": "Quick Actions for Security Auditor.\n[Open Dashboard](command:vscode-security-auditor.openDashboard) · [Scan All Extensions](command:vscode-security-auditor.scanAllExtensions)"
+        "contents": "Quick Actions for BEYLIM VSC Scanner.\n[Open Dashboard](command:vscode-security-auditor.openDashboard) · [Scan All Extensions](command:vscode-security-auditor.scanAllExtensions)"
         },
         {
           "view": "securityDashboardView",
-          "contents": "Security Dashboard\n[Start Scan](command:vscode-security-auditor.scanAllExtensions)\n[Open Security Settings](command:vscode-security-auditor.openSettings)\n[Manage Allowlist](command:vscode-security-auditor.manageAllowList)\n[Manage Blocklist](command:vscode-security-auditor.manageBlockList)\n[Verify Settings Effectiveness](command:vscode-security-auditor.verifySettings)"
+            "contents": "Loading Security Dashboard...\n[Open Dashboard](command:vscode-security-auditor.openDashboard)\n[Show Security Report](command:vscode-security-auditor.showReport)\n[Show Executive View (HTML)](command:vscode-security-auditor.showExecutiveView)\n[Show Extension Breakdown (HTML)](command:vscode-security-auditor.showExtensionReport)\n[Export Report (Choose Format)](command:vscode-security-auditor.exportReport)\n[Export Executive View](command:vscode-security-auditor.exportExecutiveView)\n[Export Extension Breakdown (HTML)](command:vscode-security-auditor.exportExtensionReport)"
       }
     ],
     "menus": {
@@ -143,22 +164,37 @@
           "command": "vscode-security-auditor.viewExtensionDetails",
           "when": "view == securityAuditorView && viewItem == extension",
           "group": "inline@1"
+          },
+          {
+            "command": "vscode-security-auditor.showExtensionReport",
+            "when": "view == securityAuditorView && viewItem == extension",
+            "group": "inline@2"
+          },
+          {
+            "command": "vscode-security-auditor.exportExtensionReport",
+            "when": "view == securityAuditorView && viewItem == extension",
+            "group": "inline@3"
+          },
+          {
+            "command": "vscode-security-auditor.suppressFinding",
+            "when": "view == securityAuditorView && viewItem == extension",
+            "group": "inline@4"
         },
         {
-          "command": "vscode-security-auditor.blockExtension",
-          "when": "view == securityAuditorView && viewItem == extension",
-          "group": "inline@2"
+          "command": "vscode-security-auditor.unblockExtension",
+          "when": "view == securityAuditorView && viewItem == blockedExtensionInstalled",
+          "group": "inline@1"
         },
         {
-          "command": "vscode-security-auditor.allowExtension",
-          "when": "view == securityAuditorView && viewItem == extension",
-          "group": "inline@3"
+          "command": "vscode-security-auditor.unblockExtension",
+          "when": "view == securityAuditorView && viewItem == blockedExtensionMissing",
+          "group": "inline@1"
         }
       ]
     },
     "configuration": [
       {
-        "title": "VSCode Security Auditor - General",
+        "title": "BEYLIM VSC Scanner - General",
         "properties": {
           "securityAuditor.autoScanOnStartup": {
             "type": "boolean",
@@ -180,11 +216,26 @@
             "type": "boolean",
             "default": true,
             "description": "Show notifications for high-risk extensions"
+          },
+          "securityAuditor.alertOnAllowlistedHighRisk": {
+            "type": "boolean",
+            "default": true,
+            "description": "Show an alert when an allowlisted extension becomes HIGH or CRITICAL risk"
+          },
+          "securityAuditor.staleScanDays": {
+            "type": "number",
+            "default": 3,
+            "description": "Mark scan results as stale when older than this many days"
+          },
+          "securityAuditor.scanCacheMaxAgeMinutes": {
+            "type": "number",
+            "default": 120,
+            "description": "Maximum cache age for incremental scan reuse. Set to 0 to disable scan cache reuse."
           }
         }
       },
       {
-        "title": "VSCode Security Auditor - Monitoring",
+        "title": "BEYLIM VSC Scanner - Monitoring",
         "properties": {
           "securityAuditor.enableRuntimeMonitoring": {
             "type": "boolean",
@@ -214,7 +265,7 @@
         }
       },
       {
-        "title": "VSCode Security Auditor - Trust",
+        "title": "BEYLIM VSC Scanner - Trust",
         "properties": {
           "securityAuditor.trustedVendorSensitivity": {
             "type": "string",
@@ -225,7 +276,7 @@
         }
       },
       {
-        "title": "VSCode Security Auditor - Policy",
+        "title": "BEYLIM VSC Scanner - Policy",
         "properties": {
           "securityAuditor.allowedExtensions": {
             "type": "array",
@@ -236,6 +287,29 @@
             "type": "array",
             "default": [],
             "description": "Blocked extension IDs. You can manage this from the dashboard Manage Blocklist command."
+          },
+          "securityAuditor.suppressedFindings": {
+            "type": "object",
+            "default": {},
+            "description": "Timed false-positive suppressions by extension ID. Format: { \"publisher.extension\": [{ \"findingId\": \"PKG_001\", \"createdAt\": \"ISO\", \"expiresAt\": \"ISO\", \"reason\": \"optional\" }] }"
+          }
+        }
+      },
+      {
+        "title": "BEYLIM VSC Scanner - Reports",
+        "properties": {
+          "securityAuditor.reportHistoryFolders": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "default": [],
+            "description": "Additional folders to include in Dashboard > Past Reports. Absolute paths are recommended. Relative paths resolve from the first workspace folder."
+          },
+          "securityAuditor.reportArchiveFolder": {
+            "type": "string",
+            "default": "security-report-archive",
+            "description": "Target folder used by Dashboard > Past Reports > Archive. Absolute paths are supported. Relative paths resolve from the first workspace folder."
           }
         }
       }
@@ -246,6 +320,7 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile",
+    "test": "node --test \"out/tests/**/*.test.js\"",
     "lint": "eslint src --ext ts"
   },
   "devDependencies": {
@@ -262,3 +337,4 @@
     "semver": "^7.5.4"
   }
 }
+

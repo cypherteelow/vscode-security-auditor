@@ -104,6 +104,42 @@ export interface ScanResult {
   riskLevel: RiskLevel;
   findings: SecurityFinding[];
   summary: ScanSummary;
+  riskBreakdown?: RiskScoreBreakdown;
+}
+
+export interface RiskTypeContributions {
+  cve: number;
+  vulnerability: number;
+  overPrivileged: number;
+  behavioral: number;
+  reputation: number;
+}
+
+export interface RiskScoreBreakdown {
+  weightedFindingScore: number;
+  typeContributions: RiskTypeContributions;
+  characteristicsMultiplier: number;
+  categoryBonus: number;
+  preNormalizationScore: number;
+  finalScore: number;
+}
+
+export interface ScanTrendSummary {
+  hasBaseline: boolean;
+  previousScannedAt?: string;
+  currentScannedAt: string;
+  riskDistributionDelta: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+    safe: number;
+  };
+  movedToHigherRisk: number;
+  movedToLowerRisk: number;
+  unchangedRisk: number;
+  newlyObserved: number;
+  noLongerObserved: number;
 }
 
 export interface ScanSummary {
@@ -176,4 +212,5 @@ export interface AuditReport {
   topRisks: ExtensionInfo[];
   findings: SecurityFinding[];
   recommendations: string[];
+  trend?: ScanTrendSummary;
 }

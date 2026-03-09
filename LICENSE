@@ -1,6 +1,6 @@
 MIT License
 
-Copyright (c) 2026 VSCode Security Auditor Contributors
+Copyright (c) 2026 BEYLIM VSC Scanner Contributors
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -24,7 +24,7 @@ SOFTWARE.
 
 DISCLAIMER:
 
-This security auditor tool is provided as-is to help identify potential security
+The BEYLIM VSC Scanner tool is provided as-is to help identify potential security
 risks in VSCode extensions. It does not guarantee complete detection of all
 malicious behavior, and false positives may occur. Users should exercise their
 own judgment and perform additional due diligence when evaluating extensions.

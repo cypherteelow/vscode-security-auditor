@@ -1,4 +1,15 @@
-import { ExtensionInfo, SecurityFinding, RiskLevel, Severity, ScanResult, ScanSummary, FindingCategory, FindingType } from '../types';
+import {
+  ExtensionInfo,
+  SecurityFinding,
+  RiskLevel,
+  Severity,
+  ScanResult,
+  ScanSummary,
+  FindingCategory,
+  FindingType,
+  RiskScoreBreakdown,
+  RiskTypeContributions
+} from '../types';
 import { isTrustedExtension } from '../utils/trustProfiles';
 import * as vscode from 'vscode';
 
@@ -10,26 +21,11 @@ export class RiskAnalyzerService {
    * Calculate comprehensive risk score for an extension
    */
   public calculateRiskScore(extensionInfo: ExtensionInfo, findings: SecurityFinding[]): number {
-    let riskScore = 0;
-    const trustedExtension = isTrustedExtension(extensionInfo);
+    return this.buildRiskScoreBreakdown(extensionInfo, findings).finalScore;
+  }
 
-    // Base score based on findings severity
-    for (const finding of findings) {
-      const findingType = this.getFindingType(finding);
-      const typeWeight = this.getFindingTypeWeight(findingType);
-      riskScore += this.getSeverityScore(finding.severity) * finding.confidence * typeWeight;
-    }
-
-    // Apply multipliers based on extension characteristics
-    riskScore *= this.getExtensionCharacteristicsMultiplier(extensionInfo, findings, trustedExtension);
-
-    // Apply category-based risk adjustments
-    riskScore += this.getCategoryRiskBonus(findings);
-
-    // Normalize to 0-100 scale
-    riskScore = Math.min(100, Math.max(0, riskScore));
-
-    return Math.round(riskScore);
+  public getRiskScoreBreakdown(extensionInfo: ExtensionInfo, findings: SecurityFinding[]): RiskScoreBreakdown {
+    return this.buildRiskScoreBreakdown(extensionInfo, findings);
   }
 
   /**
@@ -219,7 +215,8 @@ export class RiskAnalyzerService {
    * Generate comprehensive scan result
    */
   public generateScanResult(extensionInfo: ExtensionInfo, findings: SecurityFinding[]): ScanResult {
-    const riskScore = this.calculateRiskScore(extensionInfo, findings);
+    const riskBreakdown = this.buildRiskScoreBreakdown(extensionInfo, findings);
+    const riskScore = riskBreakdown.finalScore;
     const riskLevel = this.getRiskLevel(riskScore);
 
     // Update extension info
@@ -236,7 +233,66 @@ export class RiskAnalyzerService {
       riskScore,
       riskLevel,
       findings,
-      summary
+      summary,
+      riskBreakdown
+    };
+  }
+
+  private buildRiskScoreBreakdown(extensionInfo: ExtensionInfo, findings: SecurityFinding[]): RiskScoreBreakdown {
+    const trustedExtension = isTrustedExtension(extensionInfo);
+    const typeContributions: RiskTypeContributions = {
+      cve: 0,
+      vulnerability: 0,
+      overPrivileged: 0,
+      behavioral: 0,
+      reputation: 0
+    };
+
+    for (const finding of findings) {
+      const findingType = this.getFindingType(finding);
+      const weightedSeverity = this.getSeverityScore(finding.severity) * finding.confidence * this.getFindingTypeWeight(findingType);
+
+      switch (findingType) {
+        case FindingType.CVE:
+          typeContributions.cve += weightedSeverity;
+          break;
+        case FindingType.VULNERABILITY:
+          typeContributions.vulnerability += weightedSeverity;
+          break;
+        case FindingType.OVER_PRIVILEGED:
+          typeContributions.overPrivileged += weightedSeverity;
+          break;
+        case FindingType.REPUTATION:
+          typeContributions.reputation += weightedSeverity;
+          break;
+        case FindingType.BEHAVIORAL:
+        default:
+          typeContributions.behavioral += weightedSeverity;
+          break;
+      }
+    }
+
+    const weightedFindingScore = Object.values(typeContributions)
+      .reduce((sum, value) => sum + value, 0);
+
+    const characteristicsMultiplier = this.getExtensionCharacteristicsMultiplier(extensionInfo, findings, trustedExtension);
+    const categoryBonus = this.getCategoryRiskBonus(findings);
+    const preNormalizationScore = weightedFindingScore * characteristicsMultiplier + categoryBonus;
+    const finalScore = Math.round(Math.min(100, Math.max(0, preNormalizationScore)));
+
+    return {
+      weightedFindingScore: Number(weightedFindingScore.toFixed(2)),
+      typeContributions: {
+        cve: Number(typeContributions.cve.toFixed(2)),
+        vulnerability: Number(typeContributions.vulnerability.toFixed(2)),
+        overPrivileged: Number(typeContributions.overPrivileged.toFixed(2)),
+        behavioral: Number(typeContributions.behavioral.toFixed(2)),
+        reputation: Number(typeContributions.reputation.toFixed(2))
+      },
+      characteristicsMultiplier: Number(characteristicsMultiplier.toFixed(2)),
+      categoryBonus: Number(categoryBonus.toFixed(2)),
+      preNormalizationScore: Number(preNormalizationScore.toFixed(2)),
+      finalScore
     };
   }
 
@@ -323,6 +379,7 @@ export class RiskAnalyzerService {
     const { riskScore, riskLevel, findings, summary } = scanResult;
     const cveFindings = findings.filter(f => this.getFindingType(f) === FindingType.CVE).length;
     const vulnerabilityFindings = findings.filter(f => this.getFindingType(f) === FindingType.VULNERABILITY).length;
+    const vulnerabilityExposure = cveFindings + vulnerabilityFindings;
     const privilegeFindings = findings.filter(f => this.getFindingType(f) === FindingType.OVER_PRIVILEGED).length;
     const reputationFindings = findings.filter(f => this.getFindingType(f) === FindingType.REPUTATION).length;
     const behavioralFindings = findings.filter(f => this.getFindingType(f) === FindingType.BEHAVIORAL).length;
@@ -345,10 +402,23 @@ export class RiskAnalyzerService {
 
     explanation += '\nFinding Types:\n';
     explanation += `  - CVEs: ${cveFindings}\n`;
-    explanation += `  - Vulnerabilities: ${vulnerabilityFindings}\n`;
+    explanation += `  - Vulnerability Exposure (CVE + Vulnerability): ${vulnerabilityExposure}\n`;
+    explanation += `  - Non-CVE Vulnerabilities: ${vulnerabilityFindings}\n`;
     explanation += `  - Over-privileged: ${privilegeFindings}\n`;
     explanation += `  - Community Reputation Signals: ${reputationFindings}\n`;
     explanation += `  - Behavioral Patterns: ${behavioralFindings}\n`;
+
+    if (scanResult.riskBreakdown) {
+      explanation += '\nScore Breakdown:\n';
+      explanation += `  - CVE weighted contribution: ${scanResult.riskBreakdown.typeContributions.cve}\n`;
+      explanation += `  - Vulnerability weighted contribution: ${scanResult.riskBreakdown.typeContributions.vulnerability}\n`;
+      explanation += `  - Over-privileged weighted contribution: ${scanResult.riskBreakdown.typeContributions.overPrivileged}\n`;
+      explanation += `  - Behavioral weighted contribution: ${scanResult.riskBreakdown.typeContributions.behavioral}\n`;
+      explanation += `  - Reputation weighted contribution: ${scanResult.riskBreakdown.typeContributions.reputation}\n`;
+      explanation += `  - Characteristics multiplier: x${scanResult.riskBreakdown.characteristicsMultiplier}\n`;
+      explanation += `  - Category bonus: +${scanResult.riskBreakdown.categoryBonus}\n`;
+      explanation += `  - Raw score before clamp: ${scanResult.riskBreakdown.preNormalizationScore}\n`;
+    }
 
     explanation += '\nKey Risk Factors:\n';
     

@@ -6,12 +6,16 @@ import { CommunityReputation, ExtensionInfo, SecurityFinding, Severity, FindingC
 import { ALL_PATTERNS, DetectionPattern, SUSPICIOUS_DEPENDENCIES } from '../utils/patterns';
 import { isTrustedExtension, KNOWN_CVE_DEPENDENCIES } from '../utils/trustProfiles';
 import { nodeFetch } from '../utils/http';
+import { cleanupExpiredSuppressions, getSuppressedFindingIds, parseSuppressionConfig } from '../utils/suppressions';
 
 export interface ScannerTelemetrySnapshot {
   sessionStartedAt: Date;
   sessionEndedAt?: Date;
   scannedExtensions: number;
   scanErrors: number;
+  cacheHits: number;
+  cacheMisses: number;
+  suppressedFindings: number;
   dependencyExtensions: number;
   aiMonitoringEnabled: boolean;
   aiPatternMatches: number;
@@ -25,11 +29,17 @@ export interface ScannerTelemetrySnapshot {
   githubLookupCount: number;
 }
 
+interface CachedScanEntry {
+  cacheKey: string;
+  cachedAt: number;
+  findings: SecurityFinding[];
+}
+
 /**
  * Service for performing static analysis on extension code
  */
 export class StaticScannerService {
-  private scanCache: Map<string, SecurityFinding[]> = new Map();
+  private scanCache: Map<string, CachedScanEntry> = new Map();
   private activeTelemetry: ScannerTelemetrySnapshot = this.createTelemetrySnapshot();
   private lastTelemetry: ScannerTelemetrySnapshot = this.createTelemetrySnapshot();
 
@@ -53,6 +63,9 @@ export class StaticScannerService {
       sessionStartedAt: new Date(),
       scannedExtensions: 0,
       scanErrors: 0,
+      cacheHits: 0,
+      cacheMisses: 0,
+      suppressedFindings: 0,
       dependencyExtensions: 0,
       aiMonitoringEnabled: config.get<boolean>('enableAIMonitoring', true),
       aiPatternMatches: 0,
@@ -81,6 +94,18 @@ export class StaticScannerService {
   public async scanExtension(extensionInfo: ExtensionInfo): Promise<SecurityFinding[]> {
     console.log(`Starting static scan of extension: ${extensionInfo.id}`);
     this.activeTelemetry.scannedExtensions += 1;
+
+    const cacheKey = this.buildScanCacheKey(extensionInfo);
+    const cachedEntry = this.scanCache.get(extensionInfo.id);
+
+    if (cachedEntry && cachedEntry.cacheKey === cacheKey && this.isCacheEntryFresh(cachedEntry)) {
+      this.activeTelemetry.cacheHits += 1;
+      const suppression = await this.applySuppressionRules(extensionInfo.id, cachedEntry.findings);
+      this.activeTelemetry.suppressedFindings += suppression.suppressedCount;
+      return suppression.findings;
+    }
+
+    this.activeTelemetry.cacheMisses += 1;
     
     const findings: SecurityFinding[] = [];
     const trustedExtension = isTrustedExtension(extensionInfo);
@@ -108,8 +133,12 @@ export class StaticScannerService {
         findings.push(...reputationFindings);
       }
 
-      // Cache results
-      this.scanCache.set(extensionInfo.id, findings);
+      // Cache results for incremental scans.
+      this.scanCache.set(extensionInfo.id, {
+        cacheKey,
+        cachedAt: Date.now(),
+        findings: [...findings]
+      });
       
       console.log(`Scan complete. Found ${findings.length} findings for ${extensionInfo.id}`);
     } catch (error) {
@@ -127,7 +156,9 @@ export class StaticScannerService {
       });
     }
 
-    return findings;
+    const suppression = await this.applySuppressionRules(extensionInfo.id, findings);
+    this.activeTelemetry.suppressedFindings += suppression.suppressedCount;
+    return suppression.findings;
   }
 
   /**
@@ -826,7 +857,7 @@ export class StaticScannerService {
           'Content-Type': 'application/json',
           Accept: 'application/json;api-version=7.1-preview.1;excludeUrls=true',
           'User-Agent': 'vscode-security-auditor',
-          'X-Market-Client-Id': 'VSCode Security Auditor',
+          'X-Market-Client-Id': 'BEYLIM VSC Scanner',
           'Accept-Encoding': 'identity'
         },
         body: JSON.stringify({
@@ -1014,6 +1045,66 @@ export class StaticScannerService {
     return this.activeTelemetry.aiMonitoringEnabled;
   }
 
+  private buildScanCacheKey(extensionInfo: ExtensionInfo): string {
+    const installTimestamp = this.getInstallModifiedTimestamp(extensionInfo.installPath);
+
+    return [
+      extensionInfo.version,
+      String(installTimestamp),
+      this.activeTelemetry.aiMonitoringEnabled ? 'ai1' : 'ai0',
+      this.activeTelemetry.liveCveEnabled ? 'cve1' : 'cve0',
+      this.activeTelemetry.onlineReputationEnabled ? 'rep1' : 'rep0',
+      this.activeTelemetry.githubReputationEnabled ? 'gh1' : 'gh0'
+    ].join('|');
+  }
+
+  private getInstallModifiedTimestamp(installPath: string): number {
+    try {
+      return Math.floor(fs.statSync(installPath).mtimeMs);
+    } catch {
+      return 0;
+    }
+  }
+
+  private isCacheEntryFresh(entry: CachedScanEntry): boolean {
+    const maxAgeMinutes = vscode.workspace.getConfiguration('securityAuditor').get<number>('scanCacheMaxAgeMinutes', 120);
+    if (maxAgeMinutes <= 0) {
+      return false;
+    }
+
+    const maxAgeMs = maxAgeMinutes * 60 * 1000;
+    return (Date.now() - entry.cachedAt) < maxAgeMs;
+  }
+
+  private async applySuppressionRules(
+    extensionId: string,
+    findings: SecurityFinding[]
+  ): Promise<{ findings: SecurityFinding[]; suppressedCount: number }> {
+    const config = vscode.workspace.getConfiguration('securityAuditor');
+    const rawConfig = config.get<unknown>('suppressedFindings') || {};
+    const parsedConfig = parseSuppressionConfig(rawConfig);
+    const cleanup = cleanupExpiredSuppressions(parsedConfig);
+
+    if (cleanup.changed) {
+      await config.update('suppressedFindings', cleanup.config, vscode.ConfigurationTarget.Global);
+    }
+
+    const suppressedIds = getSuppressedFindingIds(cleanup.config, extensionId);
+    if (suppressedIds.size === 0) {
+      return {
+        findings,
+        suppressedCount: 0
+      };
+    }
+
+    const filteredFindings = findings.filter(finding => !suppressedIds.has(finding.id));
+
+    return {
+      findings: filteredFindings,
+      suppressedCount: findings.length - filteredFindings.length
+    };
+  }
+
   /**
    * Clear scan cache
    */
@@ -1021,3 +1112,4 @@ export class StaticScannerService {
     this.scanCache.clear();
   }
 }
+

@@ -1,8 +1,24 @@
-# VSCode Security Auditor Extension - Project Summary
+# BEYLIM VSC Scanner Extension - Project Summary
 
 ## 🎉 Project Completion Status
 
 This VSCode extension project has been successfully created according to the high-level requirements specification. The extension is a comprehensive security scanner and monitor for VSCode extensions.
+
+## 🆕 0.3.0 Incremental Delivery Summary
+
+Beyond the initial project baseline, version 0.3.0 adds major capabilities:
+
+- **Brand refresh** to BEYLIM VSC Scanner across command labels and docs.
+- **Policy conflict guardrails** with explicit blocklist-precedence messaging.
+- **Lifecycle-aware enforcement** for install/update changes.
+- **Risk trend tracking** with snapshot history and delta rendering.
+- **Allowlisted risk escalation alerts** when trusted tools drift upward in risk.
+- **Timed suppression controls** for validated false positives.
+- **Explainable risk scoring** with weighted type contribution breakdowns.
+- **Incremental scan cache** and telemetry counters (cache hit/miss/suppressed count).
+- **Dashboard Reports Center** for export, search/filter/sort, archive, and deletion workflows.
+- **Scan reliability fixes** including stale lock recovery and non-blocking policy alerts.
+- **On-demand details scan fallback** when extension details are requested without cached scan results.
 
 ## 📦 What Has Been Created
 
@@ -64,7 +80,7 @@ This VSCode extension project has been successfully created according to the hig
 ## 📁 Project Structure
 
 ```
-VSCode Security Auditor Extension/
+BEYLIM VSC Scanner Extension/
 ├── src/
 │   ├── config/
 │   │   └── policyManager.ts          ✅ Policy enforcement
@@ -169,7 +185,7 @@ VSCode Security Auditor Extension/
 
 1. **Install Dependencies**:
    ```bash
-   cd "c:\work\VSCode Security Auditor Extension"
+   cd "c:\work\BEYLIM VSC Scanner Extension"
    npm install
    ```
 
@@ -198,12 +214,12 @@ VSCode Security Auditor Extension/
 
 2. **Install**:
    ```bash
-   code --install-extension vscode-security-auditor-0.1.0.vsix
+   code --install-extension vscode-security-auditor-0.3.0.vsix
    ```
 
 3. **Use**:
    - Open VSCode
-   - Run "Security Auditor: Scan All Extensions"
+   - Run "BEYLIM VSC Scanner: Scan All Extensions"
    - Review results
 
 ## 📊 Key Metrics
@@ -328,7 +344,7 @@ The project includes extensive documentation for:
 
 ## 📝 Final Notes
 
-This extension represents a complete implementation of the VSCode Security Auditor specification. All priority items have been implemented, and significant additional features have been added to provide a comprehensive security solution.
+This extension represents a complete implementation of the BEYLIM VSC Scanner specification. All priority items have been implemented, and significant additional features have been added to provide a comprehensive security solution.
 
 The codebase is:
 - ✅ Well-structured and modular
@@ -350,7 +366,8 @@ The extension is complete and ready for:
 ---
 
 **Created**: February 7, 2026
-**Version**: 0.1.0
+**Version**: 0.3.0
 **Status**: ✅ Complete and Ready for Use
 **Documentation**: ✅ Comprehensive
 **Code Quality**: ✅ Production Ready
+

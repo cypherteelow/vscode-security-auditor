@@ -1,15 +1,17 @@
-# User Guide - VSCode Security Auditor
+# User Guide - BEYLIM VSC Scanner
 
 ## Table of Contents
 
 1. [Getting Started](#getting-started)
-2. [Basic Usage](#basic-usage)
-3. [Understanding Results](#understanding-results)
-4. [Managing Extensions](#managing-extensions)
-5. [Configuration](#configuration)
-6. [Reports and Export](#reports-and-export)
-7. [Best Practices](#best-practices)
-8. [Troubleshooting](#troubleshooting)
+2. [What Changed in 0.3.0](#what-changed-in-030)
+3. [0.3 Feature Playbooks](#03-feature-playbooks)
+4. [Basic Usage](#basic-usage)
+5. [Understanding Results](#understanding-results)
+6. [Managing Extensions](#managing-extensions)
+7. [Configuration](#configuration)
+8. [Reports and Export](#reports-and-export)
+9. [Best Practices](#best-practices)
+10. [Troubleshooting](#troubleshooting)
 
 ## Getting Started
 
@@ -17,7 +19,7 @@
 
 1. Open Visual Studio Code
 2. Click on Extensions icon in the sidebar (or press `Ctrl+Shift+X`)
-3. Search for "VSCode Security Auditor"
+3. Search for "BEYLIM VSC Scanner"
 4. Click "Install"
 5. Reload VSCode if prompted
 
@@ -30,24 +32,76 @@ After installation, the extension will:
 
 To perform your first manual scan:
 1. Press `Ctrl+Shift+P` (Windows/Linux) or `Cmd+Shift+P` (Mac)
-2. Type "Security Auditor: Scan All Extensions"
+2. Type "BEYLIM VSC Scanner: Scan All Extensions"
 3. Press Enter
 4. Wait for the scan to complete
 
+## What Changed in 0.3.0
+
+This release adds major reliability, governance, and reporting improvements:
+
+- **Branding + command surface refresh** under BEYLIM VSC Scanner
+- **Scan completion reliability** with stale-lock recovery and non-blocking policy popups
+- **On-demand extension details scanning** if a selected extension was not already cached
+- **Explainable risk scoring** with contribution breakdown by finding type
+- **Trend view** for risk movement and distribution deltas
+- **Timed false-positive suppression** with expiration windows
+- **Policy conflict guardrails** and explicit blocklist precedence
+- **Incremental scan cache** controls for large extension sets
+- **Stale result indicators** in tree/dashboard flows
+
+## 0.3 Feature Playbooks
+
+For complete step-by-step usage of every new 0.3 capability (trend view, timed suppression, extension breakdown reports, policy conflict resolution, cache tuning), see:
+
+- `Docs/WHATS_NEW_0.3_DEEP_DIVE.md`
+
+Quick lifecycle visual:
+
+```mermaid
+flowchart LR
+  A[Scan] --> B[Inspect Details]
+  B --> C[Policy/Suppression Decision]
+  C --> D[Trend Review]
+  D --> E[Export + Archive]
+```
+
 ## Basic Usage
 
-### Security Auditor Panel
+### BEYLIM VSC Scanner Panel
 
-The Security Auditor panel appears in the Explorer sidebar:
+The BEYLIM VSC Scanner panel appears in the Explorer sidebar:
 
-```
+```text
 📁 EXPLORER
-  └── 🔒 SECURITY AUDITOR
+  └── 🔒 BEYLIM VSC Scanner
       ├── 🔴 CRITICAL (0)
       ├── 🟠 HIGH (2)
       ├── 🟡 MEDIUM (5)
       ├── 🟢 LOW (8)
       └── 🛡️ SAFE (25)
+```
+
+### Visual Tour
+
+```text
+Dashboard (webview)
+├─ Risk Snapshot cards
+├─ Reports Center
+│  ├─ Download report type cards
+│  ├─ Search / filter / sort
+│  └─ Open / Reveal / Folder / Archive / Delete actions
+├─ Security Settings actions
+└─ All Dashboard Actions selector
+```
+
+```mermaid
+flowchart TD
+  A[Scan All Extensions] --> B[Tree View Updated]
+  B --> C[Dashboard Updated]
+  C --> D[Policy Checks]
+  D --> E[Trend Snapshot Stored]
+  E --> F[Reports Center / Exports]
 ```
 
 **Panel Features**:
@@ -67,7 +121,7 @@ Access all commands via Command Palette (`Ctrl+Shift+P`):
 - Scans every installed extension
 - Takes 30 seconds to several minutes
 - Shows progress notification
-- Updates Security Auditor panel
+- Updates BEYLIM VSC Scanner panel
 
 **2. Scan Specific Extension**
 - Select one extension from a list
@@ -75,16 +129,16 @@ Access all commands via Command Palette (`Ctrl+Shift+P`):
 - Useful for checking new installations
 
 **3. Refresh Extension List**
-- Refreshes the Security Auditor panel
+- Refreshes the BEYLIM VSC Scanner panel
 - Doesn't rescan, just updates UI
 
 #### Viewing Commands
 
 **4. Show Security Report**
-- Opens a comprehensive report in Markdown
-- Shows all scan results
-- Includes risk distribution
-- Lists top risks
+- Opens a visual in-VS Code report panel
+- Shows all scan results with improved layout
+- Includes risk distribution and finding-type mix
+- Lists top risk extensions with actionable recommendations
 
 **5. View Extension Details**
 - Click any extension in the panel, or
@@ -113,9 +167,24 @@ Access all commands via Command Palette (`Ctrl+Shift+P`):
 - Archive for compliance
 
 **9. Open Settings**
-- Quick access to Security Auditor settings
+- Quick access to BEYLIM VSC Scanner settings
 - Configure scanning behavior
 - Set risk thresholds
+
+**10. Show Risk Trend View**
+- Displays movement since prior scan
+- Shows higher/lower/unchanged transitions
+- Includes distribution deltas (critical/high/medium/low/safe)
+
+**11. Suppress Finding (Timed)**
+- Select extension and finding ID
+- Apply 7/30/90-day suppression window
+- Optional reason metadata
+- Automatically expires and is cleaned on future scans
+
+**12. Show/Export Extension Breakdown (HTML)**
+- Detailed extension-level report panel/export
+- Includes findings and explainable score breakdown
 
 ## Understanding Results
 
@@ -225,6 +294,11 @@ When you find a high-risk extension:
 - Shows warning if active
 - Manual disable still required
 - Use for known malicious extensions
+- Appears as a dedicated top-level tree group for easier triage
+
+**Policy Precedence**:
+- If an extension appears in both allowlist and blocklist, blocklist wins.
+- Conflict prompts guide you to resolve overlaps safely.
 
 ### Managing Lists
 
@@ -256,8 +330,8 @@ When you find a high-risk extension:
 ### Opening Settings
 
 1. `File > Preferences > Settings` (or `Ctrl+,`)
-2. Search for "Security Auditor"
-3. Or use command: "Security Auditor: Open Settings"
+2. Search for "BEYLIM VSC Scanner"
+3. Or use command: "BEYLIM VSC Scanner: Open Settings"
 
 ### Key Settings
 
@@ -276,6 +350,27 @@ When you find a high-risk extension:
 - Shows notification for high/critical risk extensions
 - Recommended: `true` for immediate awareness
 - Disable if you find notifications disruptive
+
+#### Allowlisted High-Risk Escalation Alert
+```json
+"securityAuditor.alertOnAllowlistedHighRisk": true
+```
+- Warns when an allowlisted extension escalates to HIGH or CRITICAL
+- Helps catch trust drift over time
+
+#### Stale Scan Indicator Threshold
+```json
+"securityAuditor.staleScanDays": 3
+```
+- Marks results as stale in tree and dashboard after configured days
+- Helps teams identify outdated scan evidence
+
+#### Incremental Scan Cache TTL
+```json
+"securityAuditor.scanCacheMaxAgeMinutes": 120
+```
+- Reuses recent scan outputs to improve performance for large extension sets
+- Set `0` to disable cache reuse
 
 #### Risk Threshold
 ```json
@@ -302,6 +397,22 @@ When you find a high-risk extension:
 - Detects code transmission to AI services
 - Recommended: `true` if you use AI extensions
 
+#### Timed Suppression Store
+```json
+"securityAuditor.suppressedFindings": {
+  "publisher.extension": [
+    {
+      "findingId": "PKG_001",
+      "createdAt": "2026-03-08T14:00:00.000Z",
+      "expiresAt": "2026-04-07T14:00:00.000Z",
+      "reason": "Validated false positive"
+    }
+  ]
+}
+```
+- Stores time-limited suppression rules for findings
+- Expired rules are automatically cleaned
+
 ### Complete Configuration Example
 
 ```json
@@ -317,7 +428,12 @@ When you find a high-risk extension:
     "ms-python.python",
     "github.copilot"
   ],
-  "securityAuditor.blockedExtensions": []
+  "securityAuditor.blockedExtensions": [],
+  "securityAuditor.reportHistoryFolders": [
+    "C:\\SecurityReports",
+    "%USERPROFILE%\\Documents\\VSCodeSecurityReports"
+  ],
+  "securityAuditor.reportArchiveFolder": "security-report-archive"
 }
 ```
 
@@ -326,10 +442,15 @@ When you find a high-risk extension:
 ### Viewing Reports
 
 **In-Editor Report**:
-1. Run "Security Auditor: Show Security Report"
-2. Markdown report opens in a new tab
-3. Shows comprehensive security overview
-4. Copy/paste or save as needed
+1. Run "BEYLIM VSC Scanner: Show Security Report"
+2. A visual report panel opens inside VS Code
+3. Review risk summary, finding mix, and top-risk extension cards
+4. Export to JSON/Markdown/HTML from the Dashboard when needed
+
+**Trend View**:
+1. Run "BEYLIM VSC Scanner: Show Risk Trend View"
+2. Review movement to higher/lower risk since previous scan
+3. Use delta data to focus remediation work
 
 **Report Contents**:
 - Executive summary
@@ -337,11 +458,12 @@ When you find a high-risk extension:
 - Top 10 risky extensions
 - Detailed findings
 - Recommendations
+- Risk trend deltas (when prior scan baseline exists)
 
 ### Exporting Reports
 
 **Export Options**:
-1. Run "Security Auditor: Export Report"
+1. Run "BEYLIM VSC Scanner: Export Report"
 2. Choose format:
    - **JSON**: Machine-readable, for automation
    - **Markdown**: Human-readable, for documentation
@@ -361,6 +483,43 @@ When you find a high-risk extension:
 - Executive presentations
 - Email reports
 - Offline viewing with formatting
+
+### Past Reports Dashboard
+
+Use the Dashboard **Reports Center** to manage previous exports:
+
+1. Open BEYLIM VSC Scanner sidebar -> Dashboard
+2. Go to **Reports Center** -> **Past Reports**
+3. Use built-in controls:
+   - Search by file name or path
+   - Filter by format (JSON/Markdown/HTML/Executive)
+   - Sort by newest, oldest, or name
+4. Use per-report actions:
+   - **Open**: Open the report in VS Code
+   - **Reveal**: Reveal file in your OS file explorer
+   - **Folder**: Open the containing folder
+   - **Archive**: Move report to archive folder
+   - **Delete**: Remove report (with confirmation)
+
+### Report History Settings
+
+Configure report history to include folders outside the workspace:
+
+```json
+{
+  "securityAuditor.reportHistoryFolders": [
+    "C:\\SecurityReports",
+    "%USERPROFILE%\\Documents\\VSCodeSecurityReports"
+  ],
+  "securityAuditor.reportArchiveFolder": "security-report-archive"
+}
+```
+
+Notes:
+- `reportHistoryFolders`: additional locations scanned for past reports.
+- `reportArchiveFolder`: target location for the **Archive** action.
+- Relative paths are resolved from the first workspace folder.
+- Absolute paths and environment variables are supported.
 
 ### Report Scheduling
 
@@ -443,7 +602,7 @@ For automated regular reports:
 **Problem**: Newly installed extension not showing
 
 **Solutions**:
-- Run "Security Auditor: Refresh Extension List"
+- Run "BEYLIM VSC Scanner: Refresh Extension List"
 - Reload VSCode window
 - Run a new scan
 - Check extension is actually installed and enabled
@@ -472,7 +631,7 @@ For automated regular reports:
 
 **Problem**: Extension still active after blocking
 
-**Note**: The Security Auditor can only flag and warn about blocked extensions. You must manually disable or uninstall the extension:
+**Note**: The BEYLIM VSC Scanner can only flag and warn about blocked extensions. You must manually disable or uninstall the extension:
 
 1. Go to Extensions panel
 2. Find the extension
@@ -507,3 +666,4 @@ A: Document the finding and extension details for issue tracking.
 ---
 
 For more technical details, see [ARCHITECTURE.md](ARCHITECTURE.md) and [DEVELOPMENT.md](DEVELOPMENT.md).
+

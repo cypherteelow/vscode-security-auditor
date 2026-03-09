@@ -1,8 +1,18 @@
-# VSCode Security Auditor - Technical Architecture
+# BEYLIM VSC Scanner - Technical Architecture
 
 ## Overview
 
-The VSCode Security Auditor is a comprehensive security extension designed to identify, analyze, and monitor potentially malicious or high-risk VSCode extensions. This document describes the technical architecture, design decisions, and implementation details.
+The BEYLIM VSC Scanner is a comprehensive security extension designed to identify, analyze, and monitor potentially malicious or high-risk VSCode extensions. This document describes the technical architecture, design decisions, and implementation details.
+
+## 0.3.0 Architecture Updates
+
+- Added a **dashboard-first UX layer** with Reports Center workflows.
+- Added **policy-aware tree grouping** (BLOCKLIST top-level, ALLOWLIST under SAFE).
+- Added **scan trend persistence** and risk-delta calculations across snapshots.
+- Added **timed suppression lifecycle** (parse, cleanup, apply) during scan execution.
+- Added **incremental scan cache** with configurable TTL and telemetry counters.
+- Added **scan lock hardening** to recover from stale in-progress states.
+- Added **on-demand detail scan fallback** for extensions without cached result entries.
 
 ## Architecture Components
 
@@ -49,6 +59,9 @@ class ExtensionDiscoveryService {
 - Multi-category threat detection
 - Evidence collection with line numbers
 - Confidence scoring for findings
+- Incremental cache keying by version/install timestamp/settings
+- Timed suppression filtering with expiry cleanup
+- Session telemetry including cache hits/misses and suppressed findings
 
 **Detection Categories**:
 - Obfuscation (4 patterns)
@@ -79,6 +92,16 @@ class StaticScannerService {
 - Generate explainable risk assessments
 - Provide actionable recommendations
 - Compare scan results over time
+
+**Explainable score model (0.3.0)**:
+- Weighted per-finding contributions are tracked by type:
+  - CVE
+  - Vulnerability
+  - Over-Privileged
+  - Behavioral
+  - Reputation
+- The engine then applies characteristics multiplier + category bonus and clamps to 0-100.
+- Reports and extension details expose this breakdown for auditability.
 
 **Risk Calculation Algorithm**:
 ```
@@ -197,6 +220,10 @@ class ReportGeneratorService {
 3. Evaluate risk level → Apply threshold rules
 4. Default to ALLOW if not scanned
 
+**Conflict Handling (0.3.0)**:
+- If extension exists in both lists, **blocklist precedence** is enforced.
+- Interactive prompts resolve conflicts on startup and during list updates.
+
 ```typescript
 class PolicyManagerService {
   evaluateExtension(info: ExtensionInfo): {allowed, action, reason}
@@ -210,6 +237,23 @@ class PolicyManagerService {
 
 ### 2. User Interface Layer
 
+#### DashboardViewProvider
+**Purpose**: Webview dashboard for primary operations and reports.
+
+**Key Features**:
+- Risk snapshot cards and primary quick actions
+- Reports Center export and history management
+- Search/filter/sort/archive/delete workflows for report files
+- Settings and command orchestration surface
+
+#### treeGrouping Utilities
+**Purpose**: Centralized policy-aware grouping logic used by tree UI.
+
+**Key Features**:
+- Excludes allowlisted results from regular risk buckets
+- Keeps blocklist IDs in separate top-level collection
+- Maintains deterministic sorting and dedup behavior
+
 #### SecurityTreeViewProvider
 **Purpose**: Provide visual representation of scan results
 
@@ -222,7 +266,7 @@ class PolicyManagerService {
 
 **Tree Structure**:
 ```
-Security Auditor
+BEYLIM VSC Scanner
 ├─ 🔴 CRITICAL (2)
 │  ├─ Extension A (95/100)
 │  └─ Extension B (87/100)
@@ -297,6 +341,21 @@ SecurityTreeViewProvider updates UI
 User views results
 ```
 
+### Scan + Governance Flow (Visual)
+
+```mermaid
+flowchart LR
+  A[Discover Extensions] --> B[Static + Live CVE + Reputation Checks]
+  B --> C[Suppression Expiry Cleanup]
+  C --> D[Apply Timed Suppressions]
+  D --> E[Incremental Cache Decision]
+  E --> F[Explainable Risk Score]
+  F --> G[Policy Evaluation]
+  G --> H[Tree + Dashboard Update]
+  H --> I[Trend Snapshot Persist]
+  I --> J[Report Generation]
+```
+
 ### Runtime Monitoring Flow
 ```
 Extension performs action
@@ -317,11 +376,12 @@ Event stored in buffer
 ### Optimization Strategies
 
 1. **Lazy Loading**: Services initialized only when needed
-2. **Caching**: Scan results cached to avoid redundant scans
+2. **Caching**: Incremental scan cache reused when extension/version/settings key is unchanged and cache is fresh
 3. **Depth Limiting**: File traversal limited to 5-10 levels
 4. **Exclusions**: node_modules, .git, dist folders skipped
 5. **Batch Processing**: Extensions scanned in sequence to control resource usage
 6. **Event Buffering**: Runtime events limited to last 1000
+7. **Stale Lock Recovery**: scanInProgress lock auto-recovers when stale
 
 ### Performance Metrics
 
@@ -334,7 +394,7 @@ Event stored in buffer
 
 ### Extension Permissions
 
-The Security Auditor requires minimal permissions:
+The BEYLIM VSC Scanner requires minimal permissions:
 - Read access to extension directories
 - No network access required
 - No credential access
@@ -394,9 +454,15 @@ Modify `RiskAnalyzerService.calculateRiskScore()` to adjust:
   "securityAuditor.riskThreshold": "low"|"medium"|"high"|"critical",
   "securityAuditor.enableRuntimeMonitoring": boolean,
   "securityAuditor.enableAIMonitoring": boolean,
+  "securityAuditor.alertOnAllowlistedHighRisk": boolean,
   "securityAuditor.alertOnHighRisk": boolean,
+  "securityAuditor.staleScanDays": number,
+  "securityAuditor.scanCacheMaxAgeMinutes": number,
   "securityAuditor.blockedExtensions": string[],
-  "securityAuditor.allowedExtensions": string[]
+  "securityAuditor.allowedExtensions": string[],
+  "securityAuditor.suppressedFindings": object,
+  "securityAuditor.reportHistoryFolders": string[],
+  "securityAuditor.reportArchiveFolder": string
 }
 ```
 
@@ -463,3 +529,4 @@ Modify `RiskAnalyzerService.calculateRiskScore()` to adjust:
 - [Extension Security Best Practices](https://code.visualstudio.com/api/references/extension-manifest)
 - [OWASP Security Patterns](https://owasp.org/)
 - [CWE Top 25](https://cwe.mitre.org/top25/)
+

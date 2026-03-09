@@ -1,6 +1,6 @@
 # Usage Examples and Scenarios
 
-This document provides real-world scenarios and examples of using the VSCode Security Auditor extension.
+This document provides real-world scenarios and examples of using the BEYLIM VSC Scanner extension.
 
 ## Table of Contents
 
@@ -9,20 +9,53 @@ This document provides real-world scenarios and examples of using the VSCode Sec
 3. [Enterprise Scenarios](#enterprise-scenarios)
 4. [Incident Response](#incident-response)
 5. [Integration Examples](#integration-examples)
+6. [Version 0.3.0 Scenarios](#version-030-scenarios)
+
+## Version 0.3.0 Scenarios
+
+### Visual Workflow Snapshot
+
+```mermaid
+flowchart TD
+  A[Scan All Extensions] --> B[Tree + Dashboard Updated]
+  B --> C[Policy Evaluation]
+  C --> D[Trend Snapshot]
+  D --> E[Report Export]
+```
+
+### Scenario: Triage with Trend + Suppression
+
+**Goal**: Resolve a recurring false positive while keeping risk drift visibility.
+
+**Steps**:
+1. Run `BEYLIM VSC Scanner: Scan All Extensions`.
+2. Open `BEYLIM VSC Scanner: Show Risk Trend View`.
+3. Identify extension that moved to higher risk.
+4. Open extension details and validate noisy finding.
+5. Run `BEYLIM VSC Scanner: Suppress Finding (Timed)`.
+6. Choose 30-day suppression and enter reason.
+7. Rescan and confirm:
+   - finding is hidden
+   - trend still reflects overall risk movement
+   - suppression expires automatically later
+
+**Outcome**:
+- Engineers reduce alert noise without losing governance transparency.
+- Security teams retain trend and policy posture context.
 
 ## Quick Start Scenarios
 
 ### Scenario 1: First-Time User
 
-**Goal**: Get started with the Security Auditor
+**Goal**: Get started with the BEYLIM VSC Scanner
 
 **Steps**:
 1. Install the extension from the marketplace
 2. Restart VSCode (or reload window)
-3. Notice the Security Auditor panel in Explorer sidebar
-4. Press `Ctrl+Shift+P` and run "Security Auditor: Scan All Extensions"
+3. Notice the BEYLIM VSC Scanner panel in Explorer sidebar
+4. Press `Ctrl+Shift+P` and run "BEYLIM VSC Scanner: Scan All Extensions"
 5. Wait for scan to complete (progress shown in notification)
-6. Review results in the Security Auditor panel
+6. Review results in the BEYLIM VSC Scanner panel
 
 **What to Look For**:
 - Any 🔴 CRITICAL or 🟠 HIGH risk extensions
@@ -40,7 +73,7 @@ This document provides real-world scenarios and examples of using the VSCode Sec
 
 **Steps**:
 1. Install new extension from marketplace
-2. Run "Security Auditor: Scan Specific Extension"
+2. Run "BEYLIM VSC Scanner: Scan Specific Extension"
 3. Select the newly installed extension
 4. Review the scan results immediately
 
@@ -73,7 +106,7 @@ Key Risk Factors:
 **Schedule**: Weekly or Monthly
 
 **Steps**:
-1. Run "Security Auditor: Scan All Extensions"
+1. Run "BEYLIM VSC Scanner: Scan All Extensions"
 2. Review any new high-risk findings
 3. Generate and archive a report
 4. Update allowlist/blocklist as needed
@@ -103,7 +136,7 @@ Week 4: Generate monthly report
 
 2. **Scan the AI Extension**:
 ```
-Security Auditor: Scan Specific Extension
+BEYLIM VSC Scanner: Scan Specific Extension
 → Select: GitHub Copilot (or your AI assistant)
 ```
 
@@ -160,7 +193,7 @@ Scan: ESLint, Prettier, GitLens, Python, Docker, etc.
 ```
 
 3. **Share with Team**:
-- Export policy: `Security Auditor: Export Report`
+- Export policy: `BEYLIM VSC Scanner: Export Report`
 - Save allowlist to workspace settings
 - Commit `.vscode/settings.json` to repository
 
@@ -192,7 +225,7 @@ Scan: ESLint, Prettier, GitLens, Python, Docker, etc.
 
 2. **Perform Full Scan**:
 ```
-Security Auditor: Scan All Extensions
+BEYLIM VSC Scanner: Scan All Extensions
 ```
 
 3. **Sort by Risk**:
@@ -219,7 +252,7 @@ Example suspicious finding:
 
 6. **Take Action**:
 - Disable suspicious extension immediately
-- Run "Security Auditor: Block Extension"
+- Run "BEYLIM VSC Scanner: Block Extension"
 - Uninstall the extension
 - Change any credentials that might have been accessed
 - Report to extension marketplace
@@ -260,7 +293,7 @@ Look at package.json (if accessible):
 
 5. **Post-Install Scan**:
 ```
-Security Auditor: Scan Specific Extension
+BEYLIM VSC Scanner: Scan Specific Extension
 → Select newly installed extension
 ```
 
@@ -319,7 +352,7 @@ Week 4: Update allowlist/blocklist, deploy updates
 
 4. **Compliance Reporting**:
 ```
-1. Each developer runs: Security Auditor: Export Report (JSON)
+1. Each developer runs: BEYLIM VSC Scanner: Export Report (JSON)
 2. Submit to central repository
 3. Aggregate using scripts
 4. Generate executive dashboard
@@ -372,7 +405,7 @@ jobs:
       - name: Scan Extensions
         run: |
           # Install VSCode
-          # Install Security Auditor
+          # Install BEYLIM VSC Scanner
           # Run scan
           # Export report
           # Check for high-risk findings
@@ -410,7 +443,7 @@ jobs:
 
 1. **Quarterly Compliance Report**:
 ```
-Security Auditor: Export Report (HTML)
+BEYLIM VSC Scanner: Export Report (HTML)
 → Save to: Q1-2026-Security-Audit.html
 → Include in compliance documentation
 → Submit to auditors
@@ -451,7 +484,7 @@ Security Auditor: Export Report (HTML)
 Developer installed extension with data exfiltration capability
 
 ## Detection
-Security Auditor flagged extension with Critical risk:
+BEYLIM VSC Scanner flagged extension with Critical risk:
 - Credential access detected
 - Network transmission to unknown endpoint
 - Obfuscated code
@@ -484,7 +517,7 @@ Findings: Data exfiltration, credential access, C2 communication
 
 - [ ] **Immediate** (within 1 hour):
   - [ ] Disable extension immediately
-  - [ ] Block extension: `Security Auditor: Block Extension`
+  - [ ] Block extension: `BEYLIM VSC Scanner: Block Extension`
   - [ ] Identify affected developers
   - [ ] Notify security team
 
@@ -596,7 +629,7 @@ Submit request with justification
     ↓
 Security team installs in test environment
     ↓
-Run Security Auditor scan
+Run BEYLIM VSC Scanner scan
     ↓
 Risk Score < 60? → Approve → Add to allowlist
     ↓
@@ -643,3 +676,4 @@ For more information:
 - [Development](DEVELOPMENT.md) - Developer guide
 
 **Remember**: Security is an ongoing process, not a one-time check. Regular scanning and vigilance are essential for maintaining a secure development environment.
+

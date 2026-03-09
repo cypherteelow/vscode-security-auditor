@@ -8,8 +8,23 @@ import { PolicyManagerService } from './config/policyManager';
 import { SecurityTreeViewProvider } from './ui/securityTreeView';
 import { CommandPaletteProvider } from './ui/commandPalette';
 import { DashboardViewProvider } from './ui/dashboardView';
-import { ExtensionInfo, ScanResult, RiskLevel, FindingType, SecurityFinding, FindingCategory } from './types';
+import {
+  ExtensionInfo,
+  ScanResult,
+  RiskLevel,
+  FindingType,
+  SecurityFinding,
+  FindingCategory,
+  PolicyAction,
+  ScanTrendSummary
+} from './types';
+import { countFindingsByType, getVulnerabilityExposureCount, resolveFindingType } from './utils/findingType';
 import { isTrustedExtension } from './utils/trustProfiles';
+import {
+  cleanupExpiredSuppressions,
+  parseSuppressionConfig,
+  upsertSuppressionRule
+} from './utils/suppressions';
 
 let discoveryService: ExtensionDiscoveryService;
 let scannerService: StaticScannerService;
@@ -25,12 +40,33 @@ let runtimeMonitoringInitialized: boolean = false;
 let autoScanOnStartupEnabled: boolean = false;
 let configuredScanIntervalMs: number = 0;
 let autoRescanActive: boolean = false;
+let extensionContextRef: vscode.ExtensionContext | undefined;
+let extensionVersionSnapshot: Map<string, string> = new Map();
+let lastScanTrend: ScanTrendSummary | undefined;
+let scanLockAcquiredAt: number = 0;
+
+const SCAN_HISTORY_KEY = 'securityAuditor.scanHistory.v1';
+const MAX_SCAN_HISTORY = 40;
+const SCAN_STALE_LOCK_MS = 10 * 60 * 1000;
+
+interface StoredScanSnapshot {
+  scannedAt: string;
+  distribution: {
+    critical: number;
+    high: number;
+    medium: number;
+    low: number;
+    safe: number;
+  };
+  extensionRisk: Record<string, { riskLevel: RiskLevel; riskScore: number }>;
+}
 
 interface ScanExecutionEvidence {
   scanMode: 'all' | 'single';
   scannedAt: Date;
   scannedExtensions: number;
   riskThreshold: RiskLevel;
+  alertSeverityGate: 'high-or-critical';
   alertOnHighRisk: boolean;
   alertEligibleCount: number;
   alertsShown: number;
@@ -39,8 +75,36 @@ interface ScanExecutionEvidence {
 
 let lastScanEvidence: ScanExecutionEvidence | undefined;
 
+function tryAcquireScanLock(operationLabel: string): boolean {
+  if (!scanInProgress) {
+    scanInProgress = true;
+    scanLockAcquiredAt = Date.now();
+    return true;
+  }
+
+  const lockAgeMs = scanLockAcquiredAt > 0 ? Date.now() - scanLockAcquiredAt : 0;
+  if (scanLockAcquiredAt === 0 || lockAgeMs >= SCAN_STALE_LOCK_MS) {
+    console.warn(`Recovering stale scan lock (${lockAgeMs}ms) before ${operationLabel}.`);
+    scanInProgress = false;
+    scanLockAcquiredAt = 0;
+    vscode.window.showWarningMessage('Recovered from a stale scan state and started a new scan.');
+    scanInProgress = true;
+    scanLockAcquiredAt = Date.now();
+    return true;
+  }
+
+  vscode.window.showWarningMessage('Scan already in progress');
+  return false;
+}
+
+function releaseScanLock(): void {
+  scanInProgress = false;
+  scanLockAcquiredAt = 0;
+}
+
 export async function activate(context: vscode.ExtensionContext) {
-  console.log('VSCode Security Auditor extension is now active');
+  console.log('BEYLIM VSC Scanner extension is now active');
+  extensionContextRef = context;
 
   // Initialize services
   discoveryService = new ExtensionDiscoveryService();
@@ -49,6 +113,7 @@ export async function activate(context: vscode.ExtensionContext) {
   runtimeMonitor = new RuntimeMonitorService();
   reportGenerator = new ReportGeneratorService();
   policyManager = new PolicyManagerService();
+  await policyManager.resolveExistingConflictsWithPrompt();
 
   // Initialize tree view
   treeViewProvider = new SecurityTreeViewProvider();
@@ -67,7 +132,7 @@ export async function activate(context: vscode.ExtensionContext) {
   context.subscriptions.push(commandPaletteView);
 
   // Initialize dashboard view
-  dashboardViewProvider = new DashboardViewProvider();
+  dashboardViewProvider = new DashboardViewProvider(context);
   context.subscriptions.push(
     vscode.window.registerWebviewViewProvider(DashboardViewProvider.viewType, dashboardViewProvider)
   );
@@ -82,12 +147,19 @@ export async function activate(context: vscode.ExtensionContext) {
     runtimeMonitoringInitialized = true;
   }
 
+  extensionVersionSnapshot = captureInstalledExtensionVersions();
+  context.subscriptions.push(
+    vscode.extensions.onDidChange(() => {
+      void enforcePolicyOnExtensionLifecycleChanges();
+    })
+  );
+
   // Register commands
   registerCommands(context);
 
   // Show welcome message
   vscode.window.showInformationMessage(
-    'VSCode Security Auditor activated.',
+    'BEYLIM VSC Scanner activated.',
     'Open Dashboard',
     'Scan All Extensions'
   ).then(selection => {
@@ -152,17 +224,39 @@ function registerCommands(context: vscode.ExtensionContext) {
     })
   );
 
+  // Show individual extension report
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vscode-security-auditor.showExtensionReport', async (item?: unknown) => {
+      await showExtensionReport(item);
+    })
+  );
+
   // Export report
   context.subscriptions.push(
-    vscode.commands.registerCommand('vscode-security-auditor.exportReport', async () => {
-      await exportReport();
+    vscode.commands.registerCommand('vscode-security-auditor.exportReport', async (format?: 'json' | 'markdown' | 'html') => {
+      await exportReport(format);
     })
   );
 
   // Export executive view
   context.subscriptions.push(
-    vscode.commands.registerCommand('vscode-security-auditor.exportExecutiveView', async () => {
-      await exportExecutiveView();
+    vscode.commands.registerCommand('vscode-security-auditor.exportExecutiveView', async (format?: 'markdown' | 'html') => {
+      await exportExecutiveView(format);
+    })
+  );
+
+  // Export individual extension report
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vscode-security-auditor.exportExtensionReport', async (arg1?: unknown, arg2?: unknown) => {
+      let extensionInput: unknown;
+
+      if (arg1 === 'markdown' || arg1 === 'html') {
+        extensionInput = arg2;
+      } else {
+        extensionInput = arg1;
+      }
+
+      await exportExtensionReport(extensionInput);
     })
   );
 
@@ -176,8 +270,14 @@ function registerCommands(context: vscode.ExtensionContext) {
 
   // View extension details
   context.subscriptions.push(
-    vscode.commands.registerCommand('vscode-security-auditor.viewExtensionDetails', async (extensionInfo: ExtensionInfo) => {
-      const target = extensionInfo ?? await pickExtensionForAction('Select an extension to view details');
+    vscode.commands.registerCommand('vscode-security-auditor.viewExtensionDetails', async (input?: unknown) => {
+      const target = toExtensionInfo(input) ?? await pickExtensionForAction('Select an extension to view details');
+
+      if (!target && input) {
+        vscode.window.showWarningMessage('Unable to resolve extension details for the selected item.');
+        return;
+      }
+
       if (target) {
         await showExtensionDetails(target);
       }
@@ -206,10 +306,25 @@ function registerCommands(context: vscode.ExtensionContext) {
     })
   );
 
+  // Unblock extension
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vscode-security-auditor.unblockExtension', async (item?: any) => {
+      const extensionId = resolvePolicyExtensionId(item) || await pickBlockedExtensionId('Select a blocked extension to unblock');
+      if (!extensionId) {
+        return;
+      }
+
+      await policyManager.removeFromBlockList(extensionId);
+      treeViewProvider.refresh();
+      dashboardViewProvider.updateScanResults(treeViewProvider.getAllScanResults());
+      vscode.window.showInformationMessage(`Extension "${extensionId}" has been unblocked.`);
+    })
+  );
+
   // Open settings
   context.subscriptions.push(
     vscode.commands.registerCommand('vscode-security-auditor.openSettings', () => {
-      vscode.commands.executeCommand('workbench.action.openSettings', '@ext:security-tools.vscode-security-auditor');
+      vscode.commands.executeCommand('workbench.action.openSettings', '@ext:security-tools.vscode-security-auditor securityAuditor');
     })
   );
 
@@ -231,6 +346,20 @@ function registerCommands(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('vscode-security-auditor.verifySettings', async () => {
       await showSettingsVerificationReport();
+    })
+  );
+
+  // Show trends view
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vscode-security-auditor.showTrendView', async () => {
+      await showTrendView();
+    })
+  );
+
+  // Suppress finding with expiry
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vscode-security-auditor.suppressFinding', async (item?: unknown) => {
+      await suppressFindingWithExpiration(item);
     })
   );
 
@@ -259,6 +388,105 @@ async function pickExtensionForAction(placeHolder: string): Promise<ExtensionInf
 
   const selected = await vscode.window.showQuickPick(items, { placeHolder });
   return selected?.extension;
+}
+
+function toExtensionInfo(input: unknown): ExtensionInfo | undefined {
+  if (!input || typeof input !== 'object') {
+    return undefined;
+  }
+
+  const asTreeItem = input as { extensionInfo?: ExtensionInfo };
+  if (asTreeItem.extensionInfo?.id) {
+    return asTreeItem.extensionInfo;
+  }
+
+  const asExtension = input as ExtensionInfo;
+  if (typeof asExtension.id === 'string' && typeof asExtension.displayName === 'string') {
+    return asExtension;
+  }
+
+  return undefined;
+}
+
+function resolvePolicyExtensionId(input: unknown): string | undefined {
+  if (!input || typeof input !== 'object') {
+    return undefined;
+  }
+
+  const asPolicyItem = input as { policyExtensionId?: string; extensionInfo?: ExtensionInfo };
+  if (typeof asPolicyItem.policyExtensionId === 'string' && asPolicyItem.policyExtensionId.length > 0) {
+    return asPolicyItem.policyExtensionId;
+  }
+
+  if (asPolicyItem.extensionInfo?.id) {
+    return asPolicyItem.extensionInfo.id;
+  }
+
+  return undefined;
+}
+
+async function pickBlockedExtensionId(placeHolder: string): Promise<string | undefined> {
+  const blockedExtensions = vscode.workspace.getConfiguration('securityAuditor').get<string[]>('blockedExtensions') || [];
+  const uniqueBlocked = Array.from(new Set(blockedExtensions.map(id => id.trim()).filter(id => id.length > 0)))
+    .sort((left, right) => left.localeCompare(right));
+
+  if (uniqueBlocked.length === 0) {
+    vscode.window.showInformationMessage('Blocklist is empty.');
+    return undefined;
+  }
+
+  const selected = await vscode.window.showQuickPick(
+    uniqueBlocked.map(extensionId => ({
+      label: extensionId,
+      description: vscode.extensions.getExtension(extensionId) ? 'Installed' : 'Not installed'
+    })),
+    {
+      placeHolder,
+      matchOnDescription: true
+    }
+  );
+
+  return selected?.label;
+}
+
+async function pickScannedResultForReport(placeHolder: string): Promise<ScanResult | undefined> {
+  const results = treeViewProvider.getAllScanResults();
+  if (results.length === 0) {
+    vscode.window.showInformationMessage('No scan results available. Run a scan first.');
+    return undefined;
+  }
+
+  const items = [...results]
+    .sort((left, right) => right.riskScore - left.riskScore)
+    .map(result => ({
+      label: result.extensionInfo.displayName,
+      description: result.extensionInfo.id,
+      detail: `Risk ${result.riskLevel.toUpperCase()} • Score ${result.riskScore}/100 • Findings ${result.findings.length}`,
+      result
+    }));
+
+  const selected = await vscode.window.showQuickPick(items, {
+    placeHolder,
+    matchOnDescription: true,
+    matchOnDetail: true
+  });
+
+  return selected?.result;
+}
+
+async function resolveScanResultForReport(extensionInput: unknown, placeHolder: string): Promise<ScanResult | undefined> {
+  const extensionInfo = toExtensionInfo(extensionInput);
+  if (extensionInfo) {
+    const existingResult = treeViewProvider.getScanResult(extensionInfo.id);
+    if (existingResult) {
+      return existingResult;
+    }
+
+    vscode.window.showInformationMessage(`"${extensionInfo.displayName}" has not been scanned yet. Run a scan first.`);
+    return undefined;
+  }
+
+  return pickScannedResultForReport(placeHolder);
 }
 
 interface PolicyQuickPickItem extends vscode.QuickPickItem {
@@ -344,6 +572,8 @@ async function managePolicyList(mode: 'allow' | 'block'): Promise<void> {
     message += ` ${removedFromOpposite} removed from ${mode === 'allow' ? 'blocklist' : 'allowlist'} to avoid conflicts.`;
   }
 
+  message += ` ${policyManager.getPolicyPrecedenceNote()}`;
+
   vscode.window.showInformationMessage(message);
 }
 
@@ -351,12 +581,10 @@ async function managePolicyList(mode: 'allow' | 'block'): Promise<void> {
  * Scan all installed extensions
  */
 async function scanAllExtensions(): Promise<void> {
-  if (scanInProgress) {
-    vscode.window.showWarningMessage('Scan already in progress');
+  if (!tryAcquireScanLock('running a full extension scan')) {
     return;
   }
 
-  scanInProgress = true;
   scannerService.startTelemetrySession();
   const config = vscode.workspace.getConfiguration('securityAuditor');
   const alertOnHighRisk = config.get<boolean>('alertOnHighRisk', true);
@@ -369,11 +597,12 @@ async function scanAllExtensions(): Promise<void> {
     await vscode.window.withProgress(
       {
         location: vscode.ProgressLocation.Notification,
-        title: 'Security Auditor',
+        title: 'BEYLIM VSC Scanner',
         cancellable: false
       },
       async (progress) => {
         progress.report({ message: 'Discovering extensions...' });
+        const previousResultsMap = new Map(treeViewProvider.getAllScanResults().map(result => [result.extensionInfo.id, result]));
         const extensions = await discoveryService.discoverExtensions();
         
         const scanResults: ScanResult[] = [];
@@ -390,18 +619,11 @@ async function scanAllExtensions(): Promise<void> {
           const scanResult = riskAnalyzer.generateScanResult(ext, findings);
           scanResults.push(scanResult);
 
-          if (isRiskAtOrAbove(scanResult.riskLevel, riskThreshold)) {
+          if (isHighOrCriticalRisk(scanResult.riskLevel)) {
             alertEligibleCount++;
             if (alertOnHighRisk) {
               alertsShown++;
-              vscode.window.showWarningMessage(
-                `⚠️ High-risk extension detected: ${ext.displayName} (Risk: ${scanResult.riskLevel})`,
-                'View Details'
-              ).then(selection => {
-                if (selection === 'View Details') {
-                  showExtensionDetails(ext);
-                }
-              });
+              void showHighRiskAlertWithActions(scanResult);
             }
           }
         }
@@ -409,6 +631,13 @@ async function scanAllExtensions(): Promise<void> {
         // Update tree view
         treeViewProvider.updateScanResults(scanResults);
         dashboardViewProvider.updateScanResults(scanResults);
+        void enforcePolicyOnScanResults(scanResults, 'scan').catch(error => {
+          console.error('Policy enforcement notification failed:', error);
+        });
+        void alertOnAllowlistedRiskEscalation(scanResults, previousResultsMap).catch(error => {
+          console.error('Allowlisted risk escalation alert failed:', error);
+        });
+        lastScanTrend = await appendScanHistoryAndBuildTrend(scanResults);
 
         const scannerTelemetry = scannerService.completeTelemetrySession();
         telemetryCompleted = true;
@@ -417,6 +646,7 @@ async function scanAllExtensions(): Promise<void> {
           scannedAt: new Date(),
           scannedExtensions: scanResults.length,
           riskThreshold,
+          alertSeverityGate: 'high-or-critical',
           alertOnHighRisk,
           alertEligibleCount,
           alertsShown,
@@ -424,7 +654,7 @@ async function scanAllExtensions(): Promise<void> {
         };
 
         // Show summary
-        const summary = generateScanSummary(scanResults);
+        const summary = generateScanSummary(scanResults, lastScanTrend);
         vscode.window.showInformationMessage(summary, 'View Report').then(selection => {
           if (selection === 'View Report') {
             showSecurityReport();
@@ -440,6 +670,7 @@ async function scanAllExtensions(): Promise<void> {
         scannedAt: new Date(),
         scannedExtensions: scannerTelemetry.scannedExtensions,
         riskThreshold,
+        alertSeverityGate: 'high-or-critical',
         alertOnHighRisk,
         alertEligibleCount,
         alertsShown,
@@ -450,7 +681,7 @@ async function scanAllExtensions(): Promise<void> {
     vscode.window.showErrorMessage(`Scan failed: ${error}`);
     console.error('Scan error:', error);
   } finally {
-    scanInProgress = false;
+    releaseScanLock();
   }
 }
 
@@ -458,18 +689,26 @@ async function scanAllExtensions(): Promise<void> {
  * Scan a specific extension
  */
 async function scanSpecificExtension(): Promise<void> {
-  const extensions = await discoveryService.discoverExtensions();
-  const items = extensions.map(ext => ({
-    label: ext.displayName,
-    description: ext.id,
-    extension: ext
-  }));
+  if (!tryAcquireScanLock('running a single extension scan')) {
+    return;
+  }
 
-  const selected = await vscode.window.showQuickPick(items, {
-    placeHolder: 'Select an extension to scan'
-  });
+  try {
+    const extensions = await discoveryService.discoverExtensions();
+    const items = extensions.map(ext => ({
+      label: ext.displayName,
+      description: ext.id,
+      extension: ext
+    }));
 
-  if (selected) {
+    const selected = await vscode.window.showQuickPick(items, {
+      placeHolder: 'Select an extension to scan'
+    });
+
+    if (!selected) {
+      return;
+    }
+
     scannerService.startTelemetrySession();
     const config = vscode.workspace.getConfiguration('securityAuditor');
     const alertOnHighRisk = config.get<boolean>('alertOnHighRisk', true);
@@ -477,52 +716,79 @@ async function scanSpecificExtension(): Promise<void> {
     let alertEligibleCount = 0;
     let alertsShown = 0;
 
-    await vscode.window.withProgress(
-      {
-        location: vscode.ProgressLocation.Notification,
-        title: `Scanning ${selected.extension.displayName}...`
-      },
-      async () => {
-        const findings = await scannerService.scanExtension(selected.extension);
-        const scanResult = riskAnalyzer.generateScanResult(selected.extension, findings);
+    let telemetryCompleted = false;
 
-        if (isRiskAtOrAbove(scanResult.riskLevel, riskThreshold)) {
-          alertEligibleCount++;
-          if (alertOnHighRisk) {
-            alertsShown++;
-            vscode.window.showWarningMessage(
-              `⚠️ High-risk extension detected: ${selected.extension.displayName} (Risk: ${scanResult.riskLevel})`,
-              'View Details'
-            ).then(choice => {
-              if (choice === 'View Details') {
-                showExtensionDetails(selected.extension);
-              }
-            });
+    try {
+      await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `Scanning ${selected.extension.displayName}...`
+        },
+        async () => {
+          const previousResultsMap = new Map(treeViewProvider.getAllScanResults().map(result => [result.extensionInfo.id, result]));
+          const findings = await scannerService.scanExtension(selected.extension);
+          const scanResult = riskAnalyzer.generateScanResult(selected.extension, findings);
+
+          if (isHighOrCriticalRisk(scanResult.riskLevel)) {
+            alertEligibleCount++;
+            if (alertOnHighRisk) {
+              alertsShown++;
+              void showHighRiskAlertWithActions(scanResult);
+            }
           }
-        }
-        
-        // Update tree view with this single result
-        const currentResults = treeViewProvider.getAllScanResults();
-        const otherResults = currentResults.filter(r => r.extensionInfo.id !== selected.extension.id);
-        const updatedResults = [...otherResults, scanResult];
-        treeViewProvider.updateScanResults(updatedResults);
-        dashboardViewProvider.updateScanResults(updatedResults);
 
+          // Update tree view with this single result
+          const currentResults = treeViewProvider.getAllScanResults();
+          const otherResults = currentResults.filter(r => r.extensionInfo.id !== selected.extension.id);
+          const updatedResults = [...otherResults, scanResult];
+          treeViewProvider.updateScanResults(updatedResults);
+          dashboardViewProvider.updateScanResults(updatedResults);
+          void enforcePolicyOnScanResults([scanResult], 'scan').catch(error => {
+            console.error('Policy enforcement notification failed:', error);
+          });
+          void alertOnAllowlistedRiskEscalation(updatedResults, previousResultsMap).catch(error => {
+            console.error('Allowlisted risk escalation alert failed:', error);
+          });
+          lastScanTrend = await appendScanHistoryAndBuildTrend(updatedResults);
+
+          const scannerTelemetry = scannerService.completeTelemetrySession();
+          telemetryCompleted = true;
+          lastScanEvidence = {
+            scanMode: 'single',
+            scannedAt: new Date(),
+            scannedExtensions: 1,
+            riskThreshold,
+            alertSeverityGate: 'high-or-critical',
+            alertOnHighRisk,
+            alertEligibleCount,
+            alertsShown,
+            scannerTelemetry
+          };
+
+          await showExtensionDetails(selected.extension, scanResult);
+        }
+      );
+    } catch (error) {
+      if (!telemetryCompleted) {
         const scannerTelemetry = scannerService.completeTelemetrySession();
         lastScanEvidence = {
           scanMode: 'single',
           scannedAt: new Date(),
-          scannedExtensions: 1,
+          scannedExtensions: scannerTelemetry.scannedExtensions,
           riskThreshold,
+          alertSeverityGate: 'high-or-critical',
           alertOnHighRisk,
           alertEligibleCount,
           alertsShown,
           scannerTelemetry
         };
-
-        await showExtensionDetails(selected.extension);
       }
-    );
+
+      vscode.window.showErrorMessage(`Scan failed: ${error}`);
+      console.error('Single extension scan error:', error);
+    }
+  } finally {
+    releaseScanLock();
   }
 }
 
@@ -537,19 +803,25 @@ async function showSecurityReport(): Promise<void> {
     return;
   }
 
-  const report = reportGenerator.generateAuditReport(scanResults);
-  const markdown = await reportGenerator.exportToMarkdown(report);
+  const report = reportGenerator.generateAuditReport(scanResults, lastScanTrend);
+  const html = await reportGenerator.exportToHTML(report);
 
-  // Create and show document
-  const doc = await vscode.workspace.openTextDocument({
-    content: markdown,
-    language: 'markdown'
-  });
-  await vscode.window.showTextDocument(doc, { preview: false });
+  const panelTitle = `Security Audit Report (${report.generatedAt.toLocaleString()})`;
+  const reportPanel = vscode.window.createWebviewPanel(
+    'securityAuditReportView',
+    panelTitle,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: false,
+      retainContextWhenHidden: true
+    }
+  );
+
+  reportPanel.webview.html = html;
 }
 
 /**
- * Show executive one-page markdown view
+ * Show executive one-page view (HTML)
  */
 async function showExecutiveView(): Promise<void> {
   const scanResults = treeViewProvider.getAllScanResults();
@@ -559,19 +831,25 @@ async function showExecutiveView(): Promise<void> {
     return;
   }
 
-  const markdown = reportGenerator.generateExecutiveViewMarkdown(scanResults);
+  const html = await reportGenerator.exportExecutiveViewToHTML(scanResults);
+  const panelTitle = `Executive Security View (${new Date().toLocaleString()})`;
+  const executivePanel = vscode.window.createWebviewPanel(
+    'securityExecutiveView',
+    panelTitle,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: false,
+      retainContextWhenHidden: true
+    }
+  );
 
-  const doc = await vscode.workspace.openTextDocument({
-    content: markdown,
-    language: 'markdown'
-  });
-  await vscode.window.showTextDocument(doc, { preview: false });
+  executivePanel.webview.html = html;
 }
 
 /**
  * Export report
  */
-async function exportReport(): Promise<void> {
+async function exportReport(preselectedFormat?: 'json' | 'markdown' | 'html'): Promise<void> {
   const scanResults = treeViewProvider.getAllScanResults();
   
   if (scanResults.length === 0) {
@@ -579,33 +857,42 @@ async function exportReport(): Promise<void> {
     return;
   }
 
-  const format = await vscode.window.showQuickPick(
-    [
-      { label: 'JSON', value: 'json' },
-      { label: 'Markdown', value: 'markdown' },
-      { label: 'HTML', value: 'html' }
-    ],
-    { placeHolder: 'Select export format' }
-  );
+  let selectedFormat: 'json' | 'markdown' | 'html' | undefined = preselectedFormat;
 
-  if (format) {
-    const report = reportGenerator.generateAuditReport(scanResults);
-    const savedPath = await reportGenerator.saveReport(report, format.value as any);
-    
-    if (savedPath) {
-      vscode.window.showInformationMessage(`Report saved to ${savedPath}`, 'Open').then(selection => {
-        if (selection === 'Open') {
-          vscode.commands.executeCommand('vscode.open', vscode.Uri.file(savedPath));
-        }
-      });
-    }
+  if (!selectedFormat) {
+    const format = await vscode.window.showQuickPick(
+      [
+        { label: 'JSON', value: 'json' },
+        { label: 'Markdown', value: 'markdown' },
+        { label: 'HTML', value: 'html' }
+      ],
+      { placeHolder: 'Select export format' }
+    );
+
+    selectedFormat = format?.value as 'json' | 'markdown' | 'html' | undefined;
+  }
+
+  if (!selectedFormat) {
+    return;
+  }
+
+  const report = reportGenerator.generateAuditReport(scanResults, lastScanTrend);
+  const savedPath = await reportGenerator.saveReport(report, selectedFormat);
+
+  if (savedPath) {
+    await dashboardViewProvider.recordExportedReport(savedPath);
+    vscode.window.showInformationMessage(`Report saved to ${savedPath}`, 'Open').then(selection => {
+      if (selection === 'Open') {
+        vscode.commands.executeCommand('vscode.open', vscode.Uri.file(savedPath));
+      }
+    });
   }
 }
 
 /**
- * Export executive one-page markdown view
+ * Export executive one-page view
  */
-async function exportExecutiveView(): Promise<void> {
+async function exportExecutiveView(preselectedFormat?: 'markdown' | 'html'): Promise<void> {
   const scanResults = treeViewProvider.getAllScanResults();
 
   if (scanResults.length === 0) {
@@ -613,11 +900,81 @@ async function exportExecutiveView(): Promise<void> {
     return;
   }
 
-  const markdown = reportGenerator.generateExecutiveViewMarkdown(scanResults);
-  const savedPath = await reportGenerator.saveExecutiveViewMarkdown(markdown);
+  let selectedFormat: 'markdown' | 'html' | undefined = preselectedFormat;
+
+  if (!selectedFormat) {
+    const format = await vscode.window.showQuickPick(
+      [
+        { label: 'HTML (Recommended)', value: 'html' },
+        { label: 'Markdown', value: 'markdown' }
+      ],
+      { placeHolder: 'Select executive view export format' }
+    );
+
+    selectedFormat = format?.value as 'markdown' | 'html' | undefined;
+  }
+
+  if (!selectedFormat) {
+    return;
+  }
+
+  const savedPath = await reportGenerator.saveExecutiveView(scanResults, selectedFormat);
 
   if (savedPath) {
+    await dashboardViewProvider.recordExportedReport(savedPath);
     vscode.window.showInformationMessage(`Executive view saved to ${savedPath}`, 'Open').then(selection => {
+      if (selection === 'Open') {
+        vscode.commands.executeCommand('vscode.open', vscode.Uri.file(savedPath));
+      }
+    });
+  }
+}
+
+/**
+ * Show individual extension security breakdown report
+ */
+async function showExtensionReport(extensionInput?: unknown): Promise<void> {
+  const scanResult = await resolveScanResultForReport(
+    extensionInput,
+    'Select a scanned extension for the detailed breakdown report'
+  );
+
+  if (!scanResult) {
+    return;
+  }
+
+  const html = await reportGenerator.exportExtensionReportToHTML(scanResult);
+  const panelTitle = `Extension Breakdown: ${scanResult.extensionInfo.displayName}`;
+  const extensionPanel = vscode.window.createWebviewPanel(
+    'securityExtensionBreakdownView',
+    panelTitle,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: false,
+      retainContextWhenHidden: true
+    }
+  );
+
+  extensionPanel.webview.html = html;
+}
+
+/**
+ * Export individual extension breakdown report
+ */
+async function exportExtensionReport(extensionInput?: unknown): Promise<void> {
+  const scanResult = await resolveScanResultForReport(
+    extensionInput,
+    'Select a scanned extension to export a detailed breakdown report'
+  );
+
+  if (!scanResult) {
+    return;
+  }
+
+  const savedPath = await reportGenerator.saveExtensionReport(scanResult, 'html');
+  if (savedPath) {
+    await dashboardViewProvider.recordExportedReport(savedPath);
+    vscode.window.showInformationMessage(`Extension breakdown (HTML) saved to ${savedPath}`, 'Open').then(selection => {
       if (selection === 'Open') {
         vscode.commands.executeCommand('vscode.open', vscode.Uri.file(savedPath));
       }
@@ -628,9 +985,104 @@ async function exportExecutiveView(): Promise<void> {
 /**
  * Show detailed information about an extension
  */
-async function showExtensionDetails(extensionInfo: ExtensionInfo): Promise<void> {
-  const scanResult = treeViewProvider.getScanResult(extensionInfo.id);
-  
+async function showExtensionDetails(extensionInfo: ExtensionInfo, providedScanResult?: ScanResult): Promise<void> {
+  if (!extensionInfo || typeof extensionInfo.id !== 'string' || extensionInfo.id.trim().length === 0) {
+    vscode.window.showErrorMessage('Unable to view extension details: invalid extension selection.');
+    return;
+  }
+
+  const extensionDisplayName =
+    typeof extensionInfo.displayName === 'string' && extensionInfo.displayName.trim().length > 0
+      ? extensionInfo.displayName
+      : extensionInfo.id;
+
+  let scanResult = providedScanResult || treeViewProvider.getScanResult(extensionInfo.id);
+
+  if (!scanResult) {
+    if (!tryAcquireScanLock('scanning extension details')) {
+      return;
+    }
+
+    scannerService.startTelemetrySession();
+    const config = vscode.workspace.getConfiguration('securityAuditor');
+    const alertOnHighRisk = config.get<boolean>('alertOnHighRisk', true);
+    const riskThreshold = parseRiskLevel(config.get<string>('riskThreshold', 'medium'));
+    let alertEligibleCount = 0;
+    let alertsShown = 0;
+    let telemetryCompleted = false;
+
+    try {
+      scanResult = await vscode.window.withProgress(
+        {
+          location: vscode.ProgressLocation.Notification,
+          title: `Scanning ${extensionDisplayName} for details...`
+        },
+        async () => {
+          const previousResultsMap = new Map(treeViewProvider.getAllScanResults().map(result => [result.extensionInfo.id, result]));
+          const findings = await scannerService.scanExtension(extensionInfo);
+          const generatedScanResult = riskAnalyzer.generateScanResult(extensionInfo, findings);
+
+          if (isHighOrCriticalRisk(generatedScanResult.riskLevel)) {
+            alertEligibleCount++;
+            if (alertOnHighRisk) {
+              alertsShown++;
+              void showHighRiskAlertWithActions(generatedScanResult);
+            }
+          }
+
+          const currentResults = treeViewProvider.getAllScanResults();
+          const otherResults = currentResults.filter(r => r.extensionInfo.id !== extensionInfo.id);
+          const updatedResults = [...otherResults, generatedScanResult];
+          treeViewProvider.updateScanResults(updatedResults);
+          dashboardViewProvider.updateScanResults(updatedResults);
+          void enforcePolicyOnScanResults([generatedScanResult], 'scan').catch(error => {
+            console.error('Policy enforcement notification failed:', error);
+          });
+          void alertOnAllowlistedRiskEscalation(updatedResults, previousResultsMap).catch(error => {
+            console.error('Allowlisted risk escalation alert failed:', error);
+          });
+          lastScanTrend = await appendScanHistoryAndBuildTrend(updatedResults);
+          return generatedScanResult;
+        }
+      );
+
+      const scannerTelemetry = scannerService.completeTelemetrySession();
+      telemetryCompleted = true;
+      lastScanEvidence = {
+        scanMode: 'single',
+        scannedAt: new Date(),
+        scannedExtensions: 1,
+        riskThreshold,
+        alertSeverityGate: 'high-or-critical',
+        alertOnHighRisk,
+        alertEligibleCount,
+        alertsShown,
+        scannerTelemetry
+      };
+    } catch (error) {
+      if (!telemetryCompleted) {
+        const scannerTelemetry = scannerService.completeTelemetrySession();
+        lastScanEvidence = {
+          scanMode: 'single',
+          scannedAt: new Date(),
+          scannedExtensions: scannerTelemetry.scannedExtensions,
+          riskThreshold,
+          alertSeverityGate: 'high-or-critical',
+          alertOnHighRisk,
+          alertEligibleCount,
+          alertsShown,
+          scannerTelemetry
+        };
+      }
+
+      vscode.window.showErrorMessage(`Unable to scan ${extensionDisplayName}: ${error}`);
+      console.error('On-demand extension detail scan error:', error);
+      return;
+    } finally {
+      releaseScanLock();
+    }
+  }
+
   if (!scanResult) {
     vscode.window.showInformationMessage('Extension not scanned yet');
     return;
@@ -641,7 +1093,7 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo): Promise<void>
   const policyRecommendation = policyManager.getEnforcementRecommendation(extensionInfo);
   const trusted = isTrustedExtension(extensionInfo);
 
-  let content = `# Security Analysis: ${extensionInfo.displayName}\n\n`;
+  let content = `# Security Analysis: ${extensionDisplayName}\n\n`;
   content += `**Publisher:** ${extensionInfo.publisher}\n`;
   content += `**Version:** ${extensionInfo.version}\n`;
   content += `**Extension ID:** ${extensionInfo.id}\n\n`;
@@ -719,25 +1171,7 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo): Promise<void>
       FindingType.BEHAVIORAL
     ];
 
-    const toFindingType = (finding: SecurityFinding): FindingType => {
-      if (finding.findingType) {
-        return finding.findingType;
-      }
-
-      if (finding.cveId) {
-        return FindingType.CVE;
-      }
-
-      if (finding.category === 'permissions') {
-        return FindingType.OVER_PRIVILEGED;
-      }
-
-      if (finding.category === 'unsafe-dependency') {
-        return FindingType.VULNERABILITY;
-      }
-
-      return FindingType.BEHAVIORAL;
-    };
+    const toFindingType = (finding: SecurityFinding): FindingType => resolveFindingType(finding);
 
     const typeLabels: Record<FindingType, string> = {
       [FindingType.CVE]: 'Known CVEs',
@@ -784,32 +1218,40 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo): Promise<void>
     }
   }
 
-  // Create and show document
-  const doc = await vscode.workspace.openTextDocument({
-    content: content,
-    language: 'markdown'
-  });
-  await vscode.window.showTextDocument(doc, { preview: false });
+  const panelTitle = `Extension Details: ${extensionDisplayName}`;
+  const detailsPanel = vscode.window.createWebviewPanel(
+    'securityExtensionDetailView',
+    panelTitle,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: false,
+      retainContextWhenHidden: true
+    }
+  );
+
+  detailsPanel.webview.html = buildHtmlPanelDocument(
+    panelTitle,
+    'Technical analysis and security evidence for this extension.',
+    markdownToHtmlBlocks(content)
+  );
 }
 
 /**
  * Generate scan summary
  */
-function generateScanSummary(results: ScanResult[]): string {
+function generateScanSummary(results: ScanResult[], trend?: ScanTrendSummary): string {
   const critical = results.filter(r => r.riskLevel === RiskLevel.CRITICAL).length;
   const high = results.filter(r => r.riskLevel === RiskLevel.HIGH).length;
   const medium = results.filter(r => r.riskLevel === RiskLevel.MEDIUM).length;
-  const cveDrivers = results.reduce(
-    (count, result) => count + result.findings.filter(f => f.findingType === FindingType.CVE || Boolean(f.cveId)).length,
-    0
-  );
-  const overPrivilegedDrivers = results.reduce(
-    (count, result) => count + result.findings.filter(f => f.findingType === FindingType.OVER_PRIVILEGED || f.category === FindingCategory.PERMISSIONS).length,
-    0
-  );
-  const vulnerabilityDrivers = results.reduce(
-    (count, result) => count + result.findings.filter(f => f.findingType === FindingType.VULNERABILITY || f.category === FindingCategory.UNSAFE_DEPENDENCY).length,
-    0
+  const driverTotals = results.reduce(
+    (totals, result) => {
+      const counts = countFindingsByType(result.findings);
+      totals.cve += counts.cve;
+      totals.overPrivileged += counts.overPrivileged;
+      totals.vulnerability += getVulnerabilityExposureCount(counts);
+      return totals;
+    },
+    { cve: 0, overPrivileged: 0, vulnerability: 0 }
   );
 
   let summary = `Scanned ${results.length} extensions. `;
@@ -826,7 +1268,11 @@ function generateScanSummary(results: ScanResult[]): string {
     summary += `No high-risk extensions found`;
   }
 
-  summary += ` • Drivers: CVE ${cveDrivers}, Over-Privileged ${overPrivilegedDrivers}, Vulnerability ${vulnerabilityDrivers}`;
+  summary += ` • Drivers: CVE ${driverTotals.cve}, Over-Privileged ${driverTotals.overPrivileged}, Vulnerability Exposure ${driverTotals.vulnerability}`;
+
+  if (trend?.hasBaseline) {
+    summary += ` • Since last scan: higher ${trend.movedToHigherRisk}, lower ${trend.movedToLowerRisk}, critical delta ${trend.riskDistributionDelta.critical >= 0 ? '+' : ''}${trend.riskDistributionDelta.critical}`;
+  }
 
   return summary;
 }
@@ -848,25 +1294,552 @@ function parseRiskLevel(value: string | undefined): RiskLevel {
   }
 }
 
-function riskRank(level: RiskLevel): number {
-  switch (level) {
-    case RiskLevel.SAFE:
-      return 0;
-    case RiskLevel.LOW:
-      return 1;
-    case RiskLevel.MEDIUM:
-      return 2;
-    case RiskLevel.HIGH:
-      return 3;
-    case RiskLevel.CRITICAL:
-      return 4;
-    default:
-      return 2;
+function isHighOrCriticalRisk(level: RiskLevel): boolean {
+  return level === RiskLevel.HIGH || level === RiskLevel.CRITICAL;
+}
+
+async function showHighRiskAlertWithActions(scanResult: ScanResult): Promise<void> {
+  const extensionInfo = scanResult.extensionInfo;
+  const selection = await vscode.window.showWarningMessage(
+    `High-risk extension detected: ${extensionInfo.displayName} (Risk: ${scanResult.riskLevel.toUpperCase()})`,
+    'View Details',
+    'Block Extension',
+    'Allow Extension'
+  );
+
+  if (selection === 'View Details') {
+    await showExtensionDetails(extensionInfo, scanResult);
+    return;
+  }
+
+  if (selection === 'Block Extension') {
+    await policyManager.addToBlockList(extensionInfo.id, false);
+    treeViewProvider.refresh();
+    dashboardViewProvider.updateScanResults(treeViewProvider.getAllScanResults());
+    vscode.window.showInformationMessage(`Extension "${extensionInfo.displayName}" has been blocked`);
+    return;
+  }
+
+  if (selection === 'Allow Extension') {
+    await policyManager.addToAllowList(extensionInfo.id);
+    treeViewProvider.refresh();
+    dashboardViewProvider.updateScanResults(treeViewProvider.getAllScanResults());
+    vscode.window.showInformationMessage(`Extension "${extensionInfo.displayName}" has been allowlisted`);
   }
 }
 
-function isRiskAtOrAbove(level: RiskLevel, threshold: RiskLevel): boolean {
-  return riskRank(level) >= riskRank(threshold);
+async function enforcePolicyOnScanResults(results: ScanResult[], source: 'scan' | 'install' | 'update'): Promise<void> {
+  const blocked: ScanResult[] = [];
+  const warned: ScanResult[] = [];
+
+  for (const result of results) {
+    const evaluation = policyManager.evaluateExtension(result.extensionInfo);
+    if (evaluation.action === PolicyAction.BLOCK) {
+      blocked.push(result);
+    } else if (evaluation.action === PolicyAction.WARN) {
+      warned.push(result);
+    }
+  }
+
+  if (blocked.length === 0 && warned.length === 0) {
+    return;
+  }
+
+  const message = `Policy enforcement (${source}): ${blocked.length} blocked, ${warned.length} warning. ${policyManager.getPolicyPrecedenceNote()}`;
+  const selection = await vscode.window.showWarningMessage(
+    message,
+    'Manage Blocklist',
+    'Open Security Settings'
+  );
+
+  if (selection === 'Manage Blocklist') {
+    await vscode.commands.executeCommand('vscode-security-auditor.manageBlockList');
+  } else if (selection === 'Open Security Settings') {
+    await vscode.commands.executeCommand('vscode-security-auditor.openSettings');
+  }
+}
+
+async function alertOnAllowlistedRiskEscalation(
+  currentResults: ScanResult[],
+  previousResults: Map<string, ScanResult>
+): Promise<void> {
+  const config = vscode.workspace.getConfiguration('securityAuditor');
+  const enabled = config.get<boolean>('alertOnAllowlistedHighRisk', true);
+  if (!enabled) {
+    return;
+  }
+
+  const allowSet = new Set(config.get<string[]>('allowedExtensions') || []);
+  const escalated = currentResults.filter(result => {
+    if (!allowSet.has(result.extensionInfo.id) || !isHighOrCriticalRisk(result.riskLevel)) {
+      return false;
+    }
+
+    const previous = previousResults.get(result.extensionInfo.id);
+    return !previous || !isHighOrCriticalRisk(previous.riskLevel);
+  });
+
+  if (escalated.length === 0) {
+    return;
+  }
+
+  const names = escalated.slice(0, 3).map(result => result.extensionInfo.displayName).join(', ');
+  const suffix = escalated.length > 3 ? ` (+${escalated.length - 3} more)` : '';
+  const message = escalated.length === 1
+    ? `Allowlisted extension risk alert: ${names} is now ${escalated[0].riskLevel.toUpperCase()}.`
+    : `Allowlisted extension risk alert: ${escalated.length} allowlisted extensions are now HIGH/CRITICAL (${names}${suffix}).`;
+
+  const selection = await vscode.window.showWarningMessage(
+    message,
+    'View Report',
+    'Manage Allowlist'
+  );
+
+  if (selection === 'View Report') {
+    await showSecurityReport();
+  } else if (selection === 'Manage Allowlist') {
+    await vscode.commands.executeCommand('vscode-security-auditor.manageAllowList');
+  }
+}
+
+function captureInstalledExtensionVersions(): Map<string, string> {
+  const snapshot = new Map<string, string>();
+  for (const extension of vscode.extensions.all) {
+    const version = String(extension.packageJSON?.version || '0.0.0');
+    snapshot.set(extension.id, version);
+  }
+
+  return snapshot;
+}
+
+async function enforcePolicyOnExtensionLifecycleChanges(): Promise<void> {
+  const previousSnapshot = extensionVersionSnapshot;
+  const currentSnapshot = captureInstalledExtensionVersions();
+  extensionVersionSnapshot = currentSnapshot;
+
+  if (previousSnapshot.size === 0) {
+    return;
+  }
+
+  const changed: Array<{ extensionId: string; eventType: 'install' | 'update'; previousVersion?: string; currentVersion: string }> = [];
+
+  for (const [extensionId, currentVersion] of currentSnapshot.entries()) {
+    const previousVersion = previousSnapshot.get(extensionId);
+    if (!previousVersion) {
+      changed.push({ extensionId, eventType: 'install', currentVersion });
+      continue;
+    }
+
+    if (previousVersion !== currentVersion) {
+      changed.push({ extensionId, eventType: 'update', previousVersion, currentVersion });
+    }
+  }
+
+  if (changed.length === 0) {
+    return;
+  }
+
+  const source: 'install' | 'update' = changed.some(change => change.eventType === 'update') ? 'update' : 'install';
+  const existingResults = treeViewProvider.getAllScanResults();
+  const previousResultsMap = new Map(existingResults.map(result => [result.extensionInfo.id, result]));
+  const lifecycleResults: ScanResult[] = [];
+
+  scannerService.startTelemetrySession();
+
+  for (const change of changed) {
+    const extensionInfo = await discoveryService.getExtensionInfo(change.extensionId);
+    if (!extensionInfo) {
+      continue;
+    }
+
+    const findings = await scannerService.scanExtension(extensionInfo);
+    const scanResult = riskAnalyzer.generateScanResult(extensionInfo, findings);
+    lifecycleResults.push(scanResult);
+  }
+
+  scannerService.completeTelemetrySession();
+
+  if (lifecycleResults.length === 0) {
+    return;
+  }
+
+  const mergedById = new Map(existingResults.map(result => [result.extensionInfo.id, result]));
+  for (const result of lifecycleResults) {
+    mergedById.set(result.extensionInfo.id, result);
+  }
+
+  const mergedResults = Array.from(mergedById.values());
+  treeViewProvider.updateScanResults(mergedResults);
+  dashboardViewProvider.updateScanResults(mergedResults);
+
+  await enforcePolicyOnScanResults(lifecycleResults, source);
+  await alertOnAllowlistedRiskEscalation(mergedResults, previousResultsMap);
+  lastScanTrend = await appendScanHistoryAndBuildTrend(mergedResults);
+}
+
+async function appendScanHistoryAndBuildTrend(scanResults: ScanResult[]): Promise<ScanTrendSummary | undefined> {
+  if (!extensionContextRef) {
+    return undefined;
+  }
+
+  const history = loadScanHistoryFromState(extensionContextRef.globalState.get<unknown>(SCAN_HISTORY_KEY));
+  const current = toStoredSnapshot(scanResults, new Date());
+  const previous = history.length > 0 ? history[history.length - 1] : undefined;
+
+  const trend = previous
+    ? computeScanTrend(previous, current)
+    : {
+      hasBaseline: false,
+      currentScannedAt: current.scannedAt,
+      riskDistributionDelta: { critical: 0, high: 0, medium: 0, low: 0, safe: 0 },
+      movedToHigherRisk: 0,
+      movedToLowerRisk: 0,
+      unchangedRisk: 0,
+      newlyObserved: Object.keys(current.extensionRisk).length,
+      noLongerObserved: 0
+    };
+
+  const nextHistory = [...history, current].slice(-MAX_SCAN_HISTORY);
+  await extensionContextRef.globalState.update(SCAN_HISTORY_KEY, nextHistory);
+  return trend;
+}
+
+async function showTrendView(): Promise<void> {
+  if (!extensionContextRef) {
+    return;
+  }
+
+  const history = loadScanHistoryFromState(extensionContextRef.globalState.get<unknown>(SCAN_HISTORY_KEY));
+  if (history.length === 0) {
+    vscode.window.showInformationMessage('No scan history available yet. Run a scan first.');
+    return;
+  }
+
+  const latest = history[history.length - 1];
+  const previous = history.length > 1 ? history[history.length - 2] : undefined;
+  const trend = previous
+    ? computeScanTrend(previous, latest)
+    : {
+      hasBaseline: false,
+      currentScannedAt: latest.scannedAt,
+      riskDistributionDelta: { critical: 0, high: 0, medium: 0, low: 0, safe: 0 },
+      movedToHigherRisk: 0,
+      movedToLowerRisk: 0,
+      unchangedRisk: 0,
+      newlyObserved: Object.keys(latest.extensionRisk).length,
+      noLongerObserved: 0
+    };
+
+  let content = '# Risk Trend View\n\n';
+  content += `**Latest Scan:** ${new Date(latest.scannedAt).toLocaleString()}\n`;
+  content += `**Saved Snapshots:** ${history.length}\n\n`;
+
+  content += '## Since Last Scan\n\n';
+  if (!trend.hasBaseline) {
+    content += '- No prior baseline is available yet.\n\n';
+  } else {
+    content += `- Previous scan: ${new Date(trend.previousScannedAt || '').toLocaleString()}\n`;
+    content += `- Risk movement: higher ${trend.movedToHigherRisk}, lower ${trend.movedToLowerRisk}, unchanged ${trend.unchangedRisk}\n`;
+    content += `- Population change: newly observed ${trend.newlyObserved}, no longer observed ${trend.noLongerObserved}\n`;
+    content += `- Risk-level deltas: critical ${trend.riskDistributionDelta.critical >= 0 ? '+' : ''}${trend.riskDistributionDelta.critical}, high ${trend.riskDistributionDelta.high >= 0 ? '+' : ''}${trend.riskDistributionDelta.high}, medium ${trend.riskDistributionDelta.medium >= 0 ? '+' : ''}${trend.riskDistributionDelta.medium}, low ${trend.riskDistributionDelta.low >= 0 ? '+' : ''}${trend.riskDistributionDelta.low}, safe ${trend.riskDistributionDelta.safe >= 0 ? '+' : ''}${trend.riskDistributionDelta.safe}\n\n`;
+  }
+
+  content += '## Recent Snapshot History\n\n';
+  for (const snapshot of [...history].slice(-12).reverse()) {
+    content += `- ${new Date(snapshot.scannedAt).toLocaleString()} | C ${snapshot.distribution.critical}, H ${snapshot.distribution.high}, M ${snapshot.distribution.medium}, L ${snapshot.distribution.low}, S ${snapshot.distribution.safe}\n`;
+  }
+
+  const panelTitle = 'Security Risk Trend View';
+  const trendPanel = vscode.window.createWebviewPanel(
+    'securityTrendView',
+    panelTitle,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: false,
+      retainContextWhenHidden: true
+    }
+  );
+
+  trendPanel.webview.html = buildHtmlPanelDocument(
+    panelTitle,
+    'Risk-level movement and delta tracking across scans.',
+    markdownToHtmlBlocks(content)
+  );
+}
+
+async function suppressFindingWithExpiration(item?: unknown): Promise<void> {
+  const scanResults = treeViewProvider.getAllScanResults();
+  if (scanResults.length === 0) {
+    vscode.window.showInformationMessage('No scan results available. Run a scan first.');
+    return;
+  }
+
+  const preselectedExtension = toExtensionInfo(item);
+  let preselectedResult: ScanResult | undefined;
+  if (preselectedExtension) {
+    preselectedResult = scanResults.find(result => result.extensionInfo.id === preselectedExtension.id);
+  }
+
+  const extensionSelection = preselectedResult
+    ? {
+      result: preselectedResult
+    }
+    : await vscode.window.showQuickPick(
+      [...scanResults]
+        .sort((left, right) => right.riskScore - left.riskScore)
+        .map(result => ({
+          label: result.extensionInfo.displayName,
+          description: result.extensionInfo.id,
+          detail: `Risk ${result.riskLevel.toUpperCase()} • Findings ${result.findings.length}`,
+          result
+        })),
+      {
+        placeHolder: 'Select an extension for finding suppression',
+        matchOnDescription: true,
+        matchOnDetail: true
+      }
+    );
+
+  if (!extensionSelection?.result) {
+    return;
+  }
+
+  const findingCandidates = Array.from(new Map(
+    extensionSelection.result.findings.map(finding => [finding.id, finding])
+  ).values());
+
+  if (findingCandidates.length === 0) {
+    vscode.window.showInformationMessage('Selected extension has no findings to suppress.');
+    return;
+  }
+
+  const findingSelection = await vscode.window.showQuickPick(
+    findingCandidates.map(finding => ({
+      label: finding.id,
+      description: finding.severity.toUpperCase(),
+      detail: finding.title,
+      finding
+    })),
+    {
+      placeHolder: 'Select a finding ID to suppress'
+    }
+  );
+
+  if (!findingSelection) {
+    return;
+  }
+
+  const durationSelection = await vscode.window.showQuickPick(
+    [
+      { label: '7 days', value: 7 },
+      { label: '30 days (recommended)', value: 30 },
+      { label: '90 days', value: 90 }
+    ],
+    {
+      placeHolder: 'Select suppression duration'
+    }
+  );
+
+  if (!durationSelection) {
+    return;
+  }
+
+  const reason = await vscode.window.showInputBox({
+    prompt: 'Optional suppression reason',
+    placeHolder: 'False positive due to known approved behavior'
+  });
+
+  const config = vscode.workspace.getConfiguration('securityAuditor');
+  const parsed = parseSuppressionConfig(config.get<unknown>('suppressedFindings') || {});
+  const cleaned = cleanupExpiredSuppressions(parsed);
+  const updated = upsertSuppressionRule(
+    cleaned.config,
+    extensionSelection.result.extensionInfo.id,
+    findingSelection.finding.id,
+    durationSelection.value,
+    reason
+  );
+
+  await config.update('suppressedFindings', updated, vscode.ConfigurationTarget.Global);
+
+  vscode.window.showInformationMessage(
+    `Suppressed ${findingSelection.finding.id} for ${extensionSelection.result.extensionInfo.id} (${durationSelection.label}).`,
+    'Rescan Extension'
+  ).then(selection => {
+    if (selection === 'Rescan Extension') {
+      void vscode.commands.executeCommand('vscode-security-auditor.scanExtension');
+    }
+  });
+}
+
+function loadScanHistoryFromState(rawValue: unknown): StoredScanSnapshot[] {
+  if (!Array.isArray(rawValue)) {
+    return [];
+  }
+
+  return rawValue
+    .map(entry => normalizeStoredSnapshot(entry))
+    .filter((entry): entry is StoredScanSnapshot => Boolean(entry));
+}
+
+function normalizeStoredSnapshot(rawEntry: unknown): StoredScanSnapshot | undefined {
+  if (!rawEntry || typeof rawEntry !== 'object') {
+    return undefined;
+  }
+
+  const candidate = rawEntry as Record<string, unknown>;
+  const scannedAt = typeof candidate.scannedAt === 'string' ? candidate.scannedAt : '';
+  if (!scannedAt) {
+    return undefined;
+  }
+
+  const distributionCandidate = candidate.distribution as Record<string, unknown> | undefined;
+  const extensionRiskCandidate = candidate.extensionRisk as Record<string, unknown> | undefined;
+
+  if (!distributionCandidate || !extensionRiskCandidate) {
+    return undefined;
+  }
+
+  const distribution = {
+    critical: Number(distributionCandidate.critical || 0),
+    high: Number(distributionCandidate.high || 0),
+    medium: Number(distributionCandidate.medium || 0),
+    low: Number(distributionCandidate.low || 0),
+    safe: Number(distributionCandidate.safe || 0)
+  };
+
+  const extensionRisk: Record<string, { riskLevel: RiskLevel; riskScore: number }> = {};
+  for (const [extensionId, rawRisk] of Object.entries(extensionRiskCandidate)) {
+    if (!rawRisk || typeof rawRisk !== 'object') {
+      continue;
+    }
+
+    const risk = rawRisk as Record<string, unknown>;
+    const riskLevel = parseRiskLevel(typeof risk.riskLevel === 'string' ? risk.riskLevel : undefined);
+    const riskScore = Number(risk.riskScore || 0);
+    extensionRisk[extensionId] = { riskLevel, riskScore };
+  }
+
+  return {
+    scannedAt,
+    distribution,
+    extensionRisk
+  };
+}
+
+function toStoredSnapshot(scanResults: ScanResult[], scannedAt: Date): StoredScanSnapshot {
+  const distribution = {
+    critical: 0,
+    high: 0,
+    medium: 0,
+    low: 0,
+    safe: 0
+  };
+
+  const extensionRisk: Record<string, { riskLevel: RiskLevel; riskScore: number }> = {};
+
+  for (const result of scanResults) {
+    switch (result.riskLevel) {
+      case RiskLevel.CRITICAL:
+        distribution.critical += 1;
+        break;
+      case RiskLevel.HIGH:
+        distribution.high += 1;
+        break;
+      case RiskLevel.MEDIUM:
+        distribution.medium += 1;
+        break;
+      case RiskLevel.LOW:
+        distribution.low += 1;
+        break;
+      case RiskLevel.SAFE:
+        distribution.safe += 1;
+        break;
+    }
+
+    extensionRisk[result.extensionInfo.id] = {
+      riskLevel: result.riskLevel,
+      riskScore: result.riskScore
+    };
+  }
+
+  return {
+    scannedAt: scannedAt.toISOString(),
+    distribution,
+    extensionRisk
+  };
+}
+
+function computeScanTrend(previous: StoredScanSnapshot, current: StoredScanSnapshot): ScanTrendSummary {
+  let movedToHigherRisk = 0;
+  let movedToLowerRisk = 0;
+  let unchangedRisk = 0;
+  let newlyObserved = 0;
+  let noLongerObserved = 0;
+
+  const previousIds = new Set(Object.keys(previous.extensionRisk));
+  const currentIds = new Set(Object.keys(current.extensionRisk));
+
+  for (const extensionId of currentIds) {
+    const currentRisk = current.extensionRisk[extensionId];
+    const previousRisk = previous.extensionRisk[extensionId];
+
+    if (!previousRisk) {
+      newlyObserved += 1;
+      continue;
+    }
+
+    const previousRank = riskRank(previousRisk.riskLevel);
+    const currentRank = riskRank(currentRisk.riskLevel);
+
+    if (currentRank > previousRank) {
+      movedToHigherRisk += 1;
+    } else if (currentRank < previousRank) {
+      movedToLowerRisk += 1;
+    } else {
+      unchangedRisk += 1;
+    }
+  }
+
+  for (const extensionId of previousIds) {
+    if (!currentIds.has(extensionId)) {
+      noLongerObserved += 1;
+    }
+  }
+
+  return {
+    hasBaseline: true,
+    previousScannedAt: previous.scannedAt,
+    currentScannedAt: current.scannedAt,
+    riskDistributionDelta: {
+      critical: current.distribution.critical - previous.distribution.critical,
+      high: current.distribution.high - previous.distribution.high,
+      medium: current.distribution.medium - previous.distribution.medium,
+      low: current.distribution.low - previous.distribution.low,
+      safe: current.distribution.safe - previous.distribution.safe
+    },
+    movedToHigherRisk,
+    movedToLowerRisk,
+    unchangedRisk,
+    newlyObserved,
+    noLongerObserved
+  };
+}
+
+function riskRank(level: RiskLevel): number {
+  switch (level) {
+    case RiskLevel.CRITICAL:
+      return 4;
+    case RiskLevel.HIGH:
+      return 3;
+    case RiskLevel.MEDIUM:
+      return 2;
+    case RiskLevel.LOW:
+      return 1;
+    case RiskLevel.SAFE:
+    default:
+      return 0;
+  }
 }
 
 function averageRiskScore(results: ScanResult[]): number {
@@ -892,9 +1865,16 @@ async function showSettingsVerificationReport(): Promise<void> {
   const enableLiveCveChecks = config.get<boolean>('enableLiveCveChecks', true);
   const enableOnlineReputation = config.get<boolean>('enableOnlineReputation', true);
   const enableGitHubReputation = config.get<boolean>('enableGitHubReputation', true);
+  const alertOnAllowlistedHighRisk = config.get<boolean>('alertOnAllowlistedHighRisk', true);
+  const staleScanDays = Math.max(1, config.get<number>('staleScanDays', 3));
+  const scanCacheMaxAgeMinutes = Math.max(0, config.get<number>('scanCacheMaxAgeMinutes', 120));
   const trustedVendorSensitivity = config.get<string>('trustedVendorSensitivity', 'normal');
   const allowList = config.get<string[]>('allowedExtensions') || [];
   const blockList = config.get<string[]>('blockedExtensions') || [];
+  const suppressionConfig = parseSuppressionConfig(config.get<unknown>('suppressedFindings') || {});
+  const activeSuppressions = cleanupExpiredSuppressions(suppressionConfig).config;
+  const suppressionRuleCount = Object.values(activeSuppressions)
+    .reduce((total, rules) => total + rules.length, 0);
 
   const allFindings = scanResults.flatMap(result => result.findings);
   const liveCveFindings = allFindings.filter(finding => finding.id.startsWith('LIVE_')).length;
@@ -915,7 +1895,7 @@ async function showSettingsVerificationReport(): Promise<void> {
     return `- ${icon} **${title}:** ${detail}\n`;
   };
 
-  let content = '# Security Auditor Settings Verification\n\n';
+  let content = '# BEYLIM VSC Scanner Settings Verification\n\n';
   content += `**Generated:** ${new Date().toLocaleString()}\n`;
   content += `**Scanned Extensions in Current View:** ${scanResults.length}\n\n`;
 
@@ -924,8 +1904,16 @@ async function showSettingsVerificationReport(): Promise<void> {
     content += toLine('info', 'Scan Evidence', 'No recorded scan run yet in this session. Run Scan All Extensions first.');
   } else {
     content += toLine('pass', 'Last Scan Mode', `${lastScanEvidence.scanMode} (${lastScanEvidence.scannedExtensions} extension(s)) at ${lastScanEvidence.scannedAt.toLocaleString()}`);
-    content += toLine('pass', 'Alert Threshold in Effect', `${lastScanEvidence.riskThreshold.toUpperCase()} with alertOnHighRisk=${lastScanEvidence.alertOnHighRisk}`);
-    content += toLine('info', 'Telemetry', `Dependencies scanned: ${scannerTelemetry.dependencyExtensions}, OSV requests: ${scannerTelemetry.liveCveRequestCount}, Marketplace lookups: ${scannerTelemetry.marketplaceLookupCount}, GitHub lookups: ${scannerTelemetry.githubLookupCount}`);
+    content += toLine('pass', 'Alert Popup Policy', `Gate=${lastScanEvidence.alertSeverityGate.toUpperCase()} with alertOnHighRisk=${lastScanEvidence.alertOnHighRisk} (configured riskThreshold=${lastScanEvidence.riskThreshold.toUpperCase()}).`);
+    content += toLine('info', 'Telemetry', `Dependencies scanned: ${scannerTelemetry.dependencyExtensions}, OSV requests: ${scannerTelemetry.liveCveRequestCount}, Marketplace lookups: ${scannerTelemetry.marketplaceLookupCount}, GitHub lookups: ${scannerTelemetry.githubLookupCount}, cache hits: ${scannerTelemetry.cacheHits}, cache misses: ${scannerTelemetry.cacheMisses}, suppressed findings: ${scannerTelemetry.suppressedFindings}`);
+  }
+
+  if (lastScanTrend?.hasBaseline) {
+    content += toLine(
+      'info',
+      'Trend Delta',
+      `Higher=${lastScanTrend.movedToHigherRisk}, Lower=${lastScanTrend.movedToLowerRisk}, Critical delta=${lastScanTrend.riskDistributionDelta.critical >= 0 ? '+' : ''}${lastScanTrend.riskDistributionDelta.critical}`
+    );
   }
 
   content += '\n## Setting Behavior Checks\n\n';
@@ -977,15 +1965,15 @@ async function showSettingsVerificationReport(): Promise<void> {
   }
 
   if (!lastScanEvidence) {
-    content += toLine('info', 'riskThreshold + alertOnHighRisk', 'Run a scan to verify alert behavior.');
+    content += toLine('info', 'High/Critical Popups + alertOnHighRisk', 'Run a scan to verify alert behavior.');
   } else if (!alertOnHighRisk) {
     content += lastScanEvidence.alertsShown === 0
-      ? toLine('pass', 'riskThreshold + alertOnHighRisk', `Alerts disabled, 0 alerts shown (eligible count: ${lastScanEvidence.alertEligibleCount}).`)
-      : toLine('fail', 'riskThreshold + alertOnHighRisk', `Alerts disabled, but ${lastScanEvidence.alertsShown} alert(s) were shown.`);
+      ? toLine('pass', 'High/Critical Popups + alertOnHighRisk', `Alerts disabled, 0 alerts shown (high/critical eligible count: ${lastScanEvidence.alertEligibleCount}).`)
+      : toLine('fail', 'High/Critical Popups + alertOnHighRisk', `Alerts disabled, but ${lastScanEvidence.alertsShown} alert(s) were shown.`);
   } else {
     content += lastScanEvidence.alertsShown === lastScanEvidence.alertEligibleCount
-      ? toLine('pass', 'riskThreshold + alertOnHighRisk', `Threshold ${riskThreshold.toUpperCase()} produced ${lastScanEvidence.alertEligibleCount} eligible result(s), ${lastScanEvidence.alertsShown} alert(s) shown.`)
-      : toLine('warn', 'riskThreshold + alertOnHighRisk', `Threshold eligible=${lastScanEvidence.alertEligibleCount}, alerts shown=${lastScanEvidence.alertsShown}.`);
+      ? toLine('pass', 'High/Critical Popups + alertOnHighRisk', `High/Critical produced ${lastScanEvidence.alertEligibleCount} eligible result(s), ${lastScanEvidence.alertsShown} alert(s) shown.`)
+      : toLine('warn', 'High/Critical Popups + alertOnHighRisk', `High/Critical eligible=${lastScanEvidence.alertEligibleCount}, alerts shown=${lastScanEvidence.alertsShown}.`);
   }
 
   if (enableRuntimeMonitoring) {
@@ -997,6 +1985,12 @@ async function showSettingsVerificationReport(): Promise<void> {
       ? toLine('pass', 'enableRuntimeMonitoring', 'Disabled and runtime monitor is not initialized.')
       : toLine('info', 'enableRuntimeMonitoring', 'Disabled in settings. Runtime monitor was initialized earlier; reload window to fully apply startup change.');
   }
+
+  content += toLine('info', 'Policy Precedence', policyManager.getPolicyPrecedenceNote());
+  content += toLine('info', 'alertOnAllowlistedHighRisk', `Current value: ${alertOnAllowlistedHighRisk}.`);
+  content += toLine('info', 'staleScanDays', `Entries older than ${staleScanDays} day(s) are flagged as stale in the tree.`);
+  content += toLine('info', 'scanCacheMaxAgeMinutes', `Incremental scan cache max age: ${scanCacheMaxAgeMinutes} minute(s).`);
+  content += toLine('info', 'suppressedFindings', `Active timed suppression rules: ${suppressionRuleCount}.`);
 
   if (!autoScanOnStartup) {
     content += toLine('info', 'autoScanOnStartup + scanInterval', `autoScanOnStartup is disabled. Interval configured=${scanInterval}ms, active timer=${autoRescanActive}. Reload required after changing startup behavior.`);
@@ -1033,43 +2027,325 @@ async function showSettingsVerificationReport(): Promise<void> {
     }
   }
 
-  const doc = await vscode.workspace.openTextDocument({
-    content,
-    language: 'markdown'
-  });
+  const panelTitle = 'BEYLIM VSC Scanner Settings Verification';
+  const verificationPanel = vscode.window.createWebviewPanel(
+    'securitySettingsVerificationView',
+    panelTitle,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: false,
+      retainContextWhenHidden: true
+    }
+  );
 
-  await vscode.window.showTextDocument(doc, { preview: false });
+  verificationPanel.webview.html = buildHtmlPanelDocument(
+    panelTitle,
+    'Runtime evidence showing how settings influence scanner behavior.',
+    markdownToHtmlBlocks(content)
+  );
 }
 
 async function showScanModelExplanation(): Promise<void> {
-  const content = `# How Security Auditor Protects Teams\n\n`
-    + `Security Auditor is designed for organizations that want safer developer environments without slowing teams down.\n\n`
-    + `## What We Check\n`
-    + `1. **Known Vulnerabilities (CVEs):** We check extension dependencies against current vulnerability intelligence.\n`
-    + `2. **Security Risk Patterns:** We look for risky behavior patterns often linked to abuse or data leakage.\n`
-    + `3. **Powerful Permissions:** We flag extensions with broad capabilities that deserve extra review.\n`
-    + `4. **Community Trust Signals:** We optionally add context from Marketplace and repository activity.\n\n`
-    + `## What This Means for Your Company\n`
-    + `- Gives security and platform teams a prioritized review queue.\n`
-    + `- Helps enforce extension governance at scale with allow/block workflows.\n`
-    + `- Highlights update gaps so teams can stay on supported versions.\n\n`
-    + `## Privacy & Transparency\n`
-    + `- Scores are risk indicators, not automatic verdicts.\n`
-    + `- Community signals are context, not proof of safety.\n`
-    + `- We explain the reason for findings without exposing internal detection logic.\n\n`
-    + `## Recommended Workflow\n`
-    + `- Treat **Critical/High** findings as immediate triage.\n`
-    + `- Review **Over-Privileged** findings with business context.\n`
-    + `- Use allowlists for approved tools and continuous scans for new risk.\n`;
+  const content = `# How BEYLIM VSC Scanner Works\n\n`
+    + `BEYLIM VSC Scanner combines static analysis, live intelligence, policy controls, and runtime evidence so teams can make faster and safer extension decisions.\n\n`
+    + `## End-to-End Scan Model\n`
+    + `1. **Discover Extensions**\n`
+    + `- Enumerates installed extensions and metadata (publisher, version, capabilities).\n`
+    + `2. **Run Static + Intelligence Checks**\n`
+    + `- Detects suspicious behaviors and known risky patterns.\n`
+    + `- Resolves dependency CVEs with live advisory checks (OSV).\n`
+    + `- Pulls Marketplace and optional GitHub trust/freshness context.\n`
+    + `3. **Apply Suppression + Caching Controls**\n`
+    + `- Timed suppressions remove approved false positives until expiry.\n`
+    + `- Incremental cache can reuse recent scan data for faster rescans.\n`
+    + `4. **Compute Explainable Risk Score**\n`
+    + `- Weighted contributions: CVE, Vulnerability, Over-Privileged, Behavioral, Reputation.\n`
+    + `- Adds characteristics multiplier and category bonuses, then normalizes 0-100.\n`
+    + `5. **Enforce Policy + Present Results**\n`
+    + `- Blocklist precedence is always enforced over allowlist.\n`
+    + `- Results are grouped with stale indicators and trend deltas versus prior scans.\n\n`
+    + `## Visual Flow (Text)\n`
+    + `Discover -> Static/Live Checks -> Suppressions + Cache -> Explainable Score -> Policy Enforcement -> Dashboard/Reports\n\n`
+    + `## Governance Controls\n`
+    + `- **Allowlist / Blocklist Conflict Guardrails:** prompts resolve overlap and preserve precedence.\n`
+    + `- **Lifecycle Enforcement:** install/update events can be re-evaluated and policy-checked.\n`
+    + `- **Allowlisted Risk Escalation Alerts:** warns when trusted/allowed extensions move into HIGH/CRITICAL risk.\n\n`
+    + `## Reporting and Trend Analysis\n`
+    + `- Security report, executive summary, and extension-specific breakdown exports.\n`
+    + `- Trend view includes movement to higher/lower risk, risk-level deltas, and population change.\n`
+    + `- Dashboard Reports Center includes search, filtering, archiving, and deletion workflows.\n\n`
+    + `## Operational Guidance\n`
+    + `- Treat **CRITICAL/HIGH** as immediate triage.\n`
+    + `- Review **Over-Privileged** and **Reputation** signals with business context.\n`
+    + `- Use timed suppression only for validated false positives and revisit before expiry.\n`
+    + `- Keep auto-scan and trend tracking enabled for continuous posture visibility.\n\n`
+    + `## Transparency\n`
+    + `- Scores indicate prioritization, not automatic guilt.\n`
+    + `- Findings always include evidence and recommended actions.\n`
+    + `- Settings Verification provides runtime evidence that controls are actually applied.\n`;
 
-  const doc = await vscode.workspace.openTextDocument({
-    content,
-    language: 'markdown'
-  });
+  const panelTitle = 'How BEYLIM VSC Scanner Works';
+  const explainerPanel = vscode.window.createWebviewPanel(
+    'securityScanModelExplanationView',
+    panelTitle,
+    vscode.ViewColumn.Active,
+    {
+      enableScripts: false,
+      retainContextWhenHidden: true
+    }
+  );
 
-  await vscode.window.showTextDocument(doc, { preview: false });
+  explainerPanel.webview.html = buildHtmlPanelDocument(
+    panelTitle,
+    'Overview of scanner coverage, governance posture, and operating model.',
+    markdownToHtmlBlocks(content)
+  );
+}
+
+function buildHtmlPanelDocument(title: string, subtitle: string, bodyHtml: string): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>${escapeHtml(title)}</title>
+  <style>
+    :root {
+      --ink-900: #10222f;
+      --ink-700: #32495a;
+      --ink-500: #5c7386;
+      --line: #d8e0e8;
+      --card: #ffffff;
+      --bg-a: #f4f8fc;
+      --bg-b: #edf4f7;
+      --accent-a: #1f83d6;
+      --accent-b: #00a86b;
+      --shadow: 0 10px 26px rgba(16, 34, 47, 0.12);
+      --radius-lg: 14px;
+      --radius-md: 10px;
+      --radius-sm: 8px;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      background:
+        radial-gradient(120% 90% at -10% -20%, rgba(31, 131, 214, 0.20), transparent 65%),
+        radial-gradient(120% 90% at 110% -10%, rgba(0, 168, 107, 0.16), transparent 60%),
+        linear-gradient(170deg, var(--bg-a), var(--bg-b));
+      color: var(--ink-900);
+      font-family: 'Segoe UI Variable Text', 'Trebuchet MS', 'Verdana', sans-serif;
+      line-height: 1.5;
+      padding: 18px;
+    }
+
+    .shell {
+      max-width: 1020px;
+      margin: 0 auto;
+      display: grid;
+      gap: 12px;
+    }
+
+    .hero,
+    .panel {
+      border: 1px solid var(--line);
+      border-radius: var(--radius-lg);
+      background: var(--card);
+      box-shadow: var(--shadow);
+    }
+
+    .hero {
+      padding: 16px;
+      background: linear-gradient(130deg, rgba(31, 131, 214, 0.14), rgba(0, 168, 107, 0.08), #ffffff 66%);
+    }
+
+    .eyebrow {
+      margin: 0;
+      font-size: 11px;
+      letter-spacing: 0.1em;
+      text-transform: uppercase;
+      color: var(--ink-500);
+      font-weight: 700;
+    }
+
+    h1 {
+      margin: 6px 0;
+      font-size: 30px;
+      line-height: 1.15;
+      font-family: 'Bahnschrift', 'Segoe UI Semibold', 'Trebuchet MS', sans-serif;
+      overflow-wrap: anywhere;
+    }
+
+    .subtitle {
+      margin: 0;
+      font-size: 14px;
+      color: var(--ink-700);
+      max-width: 72ch;
+    }
+
+    .panel {
+      padding: 14px;
+    }
+
+    h2,
+    h3,
+    h4 {
+      margin: 12px 0 6px;
+      line-height: 1.25;
+      overflow-wrap: anywhere;
+      font-family: 'Bahnschrift', 'Segoe UI Semibold', 'Trebuchet MS', sans-serif;
+    }
+
+    h2 {
+      font-size: 20px;
+    }
+
+    h3 {
+      font-size: 16px;
+    }
+
+    h4 {
+      font-size: 14px;
+    }
+
+    p {
+      margin: 6px 0;
+      color: var(--ink-700);
+      overflow-wrap: anywhere;
+    }
+
+    ul {
+      margin: 6px 0 10px;
+      padding-left: 20px;
+      display: grid;
+      gap: 5px;
+    }
+
+    li {
+      color: var(--ink-700);
+      overflow-wrap: anywhere;
+    }
+
+    code {
+      font-family: 'Cascadia Mono', 'Consolas', 'Courier New', monospace;
+      font-size: 0.92em;
+      border: 1px solid var(--line);
+      border-radius: 6px;
+      background: #f4f8fc;
+      padding: 1px 4px;
+    }
+
+    a {
+      color: var(--accent-a);
+      text-decoration: none;
+    }
+
+    a:hover {
+      text-decoration: underline;
+    }
+
+    strong {
+      color: var(--ink-900);
+    }
+  </style>
+</head>
+<body>
+  <main class="shell">
+    <section class="hero">
+      <p class="eyebrow">BEYLIM VSC Scanner</p>
+      <h1>${escapeHtml(title)}</h1>
+      <p class="subtitle">${escapeHtml(subtitle)}</p>
+    </section>
+    <section class="panel">
+      ${bodyHtml}
+    </section>
+  </main>
+</body>
+</html>`;
+}
+
+function markdownToHtmlBlocks(markdown: string): string {
+  const lines = markdown.replace(/\r\n/g, '\n').split('\n');
+  const htmlParts: string[] = [];
+  let inList = false;
+
+  const closeList = (): void => {
+    if (inList) {
+      htmlParts.push('</ul>');
+      inList = false;
+    }
+  };
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+
+    if (!line) {
+      closeList();
+      continue;
+    }
+
+    if (line.startsWith('# ')) {
+      closeList();
+      htmlParts.push(`<h2>${formatInlineMarkdown(line.slice(2).trim())}</h2>`);
+      continue;
+    }
+
+    if (line.startsWith('## ')) {
+      closeList();
+      htmlParts.push(`<h2>${formatInlineMarkdown(line.slice(3).trim())}</h2>`);
+      continue;
+    }
+
+    if (line.startsWith('### ')) {
+      closeList();
+      htmlParts.push(`<h3>${formatInlineMarkdown(line.slice(4).trim())}</h3>`);
+      continue;
+    }
+
+    if (line.startsWith('#### ')) {
+      closeList();
+      htmlParts.push(`<h4>${formatInlineMarkdown(line.slice(5).trim())}</h4>`);
+      continue;
+    }
+
+    if (line.startsWith('- ')) {
+      if (!inList) {
+        htmlParts.push('<ul>');
+        inList = true;
+      }
+      htmlParts.push(`<li>${formatInlineMarkdown(line.slice(2).trim())}</li>`);
+      continue;
+    }
+
+    closeList();
+    htmlParts.push(`<p>${formatInlineMarkdown(line)}</p>`);
+  }
+
+  closeList();
+  return htmlParts.join('\n');
+}
+
+function formatInlineMarkdown(text: string): string {
+  let html = escapeHtml(text);
+  html = html.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/`([^`]+)`/g, '<code>$1</code>');
+  html = html.replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2">$1</a>');
+  return html;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
 export function deactivate() {
-  console.log('VSCode Security Auditor extension deactivated');
+  console.log('BEYLIM VSC Scanner extension deactivated');
 }
+

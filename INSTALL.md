@@ -6,7 +6,7 @@
 
 1. Open Visual Studio Code
 2. Press `Ctrl+Shift+X` (Windows/Linux) or `Cmd+Shift+X` (Mac)
-3. Search for "VSCode Security Auditor"
+3. Search for "BEYLIM VSC Scanner"
 4. Click "Install"
 5. Reload VSCode when prompted
 
@@ -15,7 +15,7 @@
 If you have the `.vsix` package file:
 
 ```bash
-code --install-extension vscode-security-auditor-0.1.0.vsix
+code --install-extension vscode-security-auditor-0.3.0.vsix
 ```
 
 Or through VSCode:
@@ -45,7 +45,7 @@ git --version    # Should show git version
 ### Step 1: Clone or Navigate to Project
 
 ```bash
-cd "c:\work\VSCode Security Auditor Extension"
+cd "c:\work\BEYLIM VSC Scanner Extension"
 ```
 
 ### Step 2: Install Dependencies
@@ -77,7 +77,7 @@ This creates the `out/` directory with compiled JavaScript files.
 
 Expected output:
 ```
-> vscode-security-auditor@0.1.0 compile
+> vscode-security-auditor@0.3.0 compile
 > tsc -p ./
 ```
 
@@ -99,7 +99,7 @@ This opens the project in Visual Studio Code.
 4. The extension is loaded in this window
 5. Test the extension commands:
    - Press `Ctrl+Shift+P`
-   - Type "Security Auditor"
+   - Type "BEYLIM VSC Scanner"
    - Select any command
 
 ### Method 2: Using Run Menu
@@ -159,13 +159,13 @@ npm run compile
 vsce package
 ```
 
-This creates a `.vsix` file (e.g., `vscode-security-auditor-0.1.0.vsix`) in the project root.
+This creates a `.vsix` file (e.g., `vscode-security-auditor-0.3.0.vsix`) in the project root.
 
 Expected output:
 ```
 Executing prepublish script 'npm run vscode:prepublish'...
 ...
-DONE  Packaged: c:\work\VSCode Security Auditor Extension\vscode-security-auditor-0.1.0.vsix (150 files, 1.2MB)
+DONE  Packaged: c:\work\BEYLIM VSC Scanner Extension\vscode-security-auditor-0.3.0.vsix (150 files, 1.2MB)
 ```
 
 ### Step 4: Test the Package
@@ -173,7 +173,7 @@ DONE  Packaged: c:\work\VSCode Security Auditor Extension\vscode-security-audito
 Install the packaged extension:
 
 ```bash
-code --install-extension vscode-security-auditor-0.1.0.vsix
+code --install-extension vscode-security-auditor-0.3.0.vsix
 ```
 
 Or:
@@ -207,9 +207,9 @@ vsce publish
 
 Or publish specific version:
 ```bash
-vsce publish major  # 0.1.0 -> 1.0.0
-vsce publish minor  # 0.1.0 -> 0.2.0
-vsce publish patch  # 0.1.0 -> 0.1.1
+vsce publish major  # 0.3.0 -> 1.0.0
+vsce publish minor  # 0.3.0 -> 0.4.0
+vsce publish patch  # 0.3.0 -> 0.3.1
 ```
 
 ## Troubleshooting
@@ -271,7 +271,7 @@ vsce publish patch  # 0.1.0 -> 0.1.1
 ## Project Structure After Build
 
 ```
-VSCode Security Auditor Extension/
+BEYLIM VSC Scanner Extension/
 ├── out/                          # Compiled JavaScript (generated)
 │   ├── config/
 │   ├── services/
@@ -285,7 +285,7 @@ VSCode Security Auditor Extension/
 ├── Docs/
 ├── package.json
 ├── tsconfig.json
-└── vscode-security-auditor-0.1.0.vsix  # Packaged extension (generated)
+└── vscode-security-auditor-0.3.0.vsix  # Packaged extension (generated)
 ```
 
 ## Updating Dependencies
@@ -403,3 +403,4 @@ After successful installation:
 ---
 
 **Note**: This extension requires VSCode version 1.85.0 or higher. Check your VSCode version: `Help > About`
+

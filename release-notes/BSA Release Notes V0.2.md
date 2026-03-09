@@ -8,7 +8,7 @@
 
 ## 1) Executive Summary
 
-This release is a major usability and governance upgrade focused on making Security Auditor easier to operate, more transparent for security teams, and more verifiable for engineering stakeholders.
+This release is a major usability and governance upgrade focused on making BEYLIM VSC Scanner easier to operate, more transparent for security teams, and more verifiable for engineering stakeholders.
 
 The work spans UI/UX modernization, policy management redesign, risk-model clarity improvements, live intelligence enhancements, and a new settings-verification workflow that produces runtime evidence showing whether configuration toggles are actually affecting scanner behavior.
 
@@ -172,7 +172,7 @@ This balances false-positive reduction with enterprise risk posture.
 
 A new command was introduced:
 
-- `Security Auditor: Verify Settings Effectiveness`
+- `BEYLIM VSC Scanner: Verify Settings Effectiveness`
 
 It generates a runtime evidence report that validates whether key toggles influenced real scan behavior.
 
@@ -306,7 +306,7 @@ Current status:
 
 ## 16) Suggested Team Verification Checklist
 
-1. Launch Extension Development Host and open Security Auditor panel.
+1. Launch Extension Development Host and open BEYLIM VSC Scanner panel.
 2. Confirm dashboard cards and quick actions render.
 3. Run scan; validate risk rows show driver counts (CVE/Over-Privileged/Vulnerability).
 4. Open `Manage Allowlist` and `Manage Blocklist`; verify checked-state reflects current policy.
@@ -322,3 +322,4 @@ Current status:
 - Add automated regression harness for setting-toggle A/B verification.
 - Optionally add a compact “risk driver legend” pinned in scan results header.
 - Consider generating release notes automatically from commit metadata and command registry.
+

@@ -3,13 +3,35 @@
 ## 🚀 Quick Start
 
 ### Install and Scan
-1. Install "VSCode Security Auditor" from Extensions marketplace
-2. Press `Ctrl+Shift+P` → "Security Auditor: Scan All Extensions"
-3. View results in Security Auditor panel (Explorer sidebar)
+1. Install "BEYLIM VSC Scanner" from Extensions marketplace
+2. Press `Ctrl+Shift+P` → "BEYLIM VSC Scanner: Scan All Extensions"
+3. View results in BEYLIM VSC Scanner panel (Explorer sidebar)
 
 ### View Details
-- Click any extension in the Security Auditor panel
-- Or: `Ctrl+Shift+P` → "Security Auditor: View Extension Details"
+- Click any extension in the BEYLIM VSC Scanner panel
+- Or: `Ctrl+Shift+P` → "BEYLIM VSC Scanner: View Extension Details"
+
+### Visual Layout
+```text
+BEYLIM VSC Scanner
+├─ Dashboard
+│  ├─ Risk Snapshot
+│  ├─ Reports Center
+│  └─ Security Settings actions
+├─ Scan Results
+│  ├─ BLOCKLIST
+│  ├─ CRITICAL/HIGH/MEDIUM/LOW/SAFE
+│  └─ ALLOWLIST (under SAFE)
+└─ Quick Actions
+```
+
+```mermaid
+flowchart LR
+  A[Scan] --> B[Risk + Policy Evaluation]
+  B --> C[Tree + Dashboard]
+  C --> D[Trend Snapshot]
+  D --> E[Reports Center]
+```
 
 ## 📊 Risk Levels
 
@@ -27,11 +49,18 @@
 |---------|----------|-------------|
 | Scan All Extensions | - | Scan all installed extensions |
 | Scan Specific Extension | - | Scan one extension |
-| Show Security Report | - | View comprehensive report |
+| Open Dashboard | - | Open BEYLIM VSC Scanner dashboard |
+| Show Security Report | - | Open visual in-editor report panel |
+| Show Executive View | - | Open one-page executive summary |
+| Show Extension Breakdown | - | Open detailed report for one extension |
 | Export Report | - | Save report to file |
+| Export Executive View | - | Save one-page executive summary |
+| Export Extension Breakdown | - | Save one extension breakdown report |
 | View Extension Details | Click in panel | See detailed findings |
 | Block Extension | Right-click | Add to blocklist |
 | Allow Extension | Right-click | Add to allowlist |
+| Show Risk Trend View | - | Compare current scan to previous scan |
+| Suppress Finding (Timed) | - | Create expiring false-positive suppression |
 | Refresh Extension List | - | Update panel |
 | Open Settings | - | Configure extension |
 
@@ -59,6 +88,9 @@ Access commands: `Ctrl+Shift+P` (Windows/Linux) or `Cmd+Shift+P` (Mac)
   
   // Alert on high risk
   "securityAuditor.alertOnHighRisk": true,
+
+  // Alert if allowlisted extension escalates to HIGH/CRITICAL
+  "securityAuditor.alertOnAllowlistedHighRisk": true,
   
   // Minimum risk for alerts
   "securityAuditor.riskThreshold": "medium",
@@ -68,6 +100,12 @@ Access commands: `Ctrl+Shift+P` (Windows/Linux) or `Cmd+Shift+P` (Mac)
   
   // Monitor AI extensions
   "securityAuditor.enableAIMonitoring": true,
+
+  // Mark stale results after N days
+  "securityAuditor.staleScanDays": 3,
+
+  // Incremental cache max age in minutes
+  "securityAuditor.scanCacheMaxAgeMinutes": 120,
   
   // Trusted extensions (skip scanning)
   "securityAuditor.allowedExtensions": [
@@ -75,11 +113,23 @@ Access commands: `Ctrl+Shift+P` (Windows/Linux) or `Cmd+Shift+P` (Mac)
   ],
   
   // Blocked extensions
-  "securityAuditor.blockedExtensions": []
+  "securityAuditor.blockedExtensions": [],
+
+  // Timed suppression rules for validated false positives
+  "securityAuditor.suppressedFindings": {},
+
+  // Additional folders for Dashboard > Past Reports
+  "securityAuditor.reportHistoryFolders": [
+    "C:\\SecurityReports",
+    "%USERPROFILE%\\Documents\\VSCodeSecurityReports"
+  ],
+
+  // Archive destination used by Dashboard > Archive action
+  "securityAuditor.reportArchiveFolder": "security-report-archive"
 }
 ```
 
-Open settings: `File > Preferences > Settings` → Search "Security Auditor"
+Open settings: `File > Preferences > Settings` → Search "BEYLIM VSC Scanner"
 
 ## 📋 Common Workflows
 
@@ -117,6 +167,15 @@ Open settings: `File > Preferences > Settings` → Search "Security Auditor"
 3. Team members scan extensions
 4. Flag non-approved high-risk extensions
 5. Review and approve/reject
+```
+
+### Reports Center Workflow
+```
+1. Open Dashboard
+2. Go to Reports Center
+3. Export report (JSON/Markdown/HTML/Executive)
+4. Use search/filter/sort to find prior reports
+5. Open/Reveal/Folder/Archive/Delete as needed
 ```
 
 ## 🎯 Decision Matrix
@@ -161,6 +220,26 @@ Watch out for:
 - Formatted with styling
 - For presentations
 - Email reports
+
+## 🗂️ Past Reports Actions
+
+- **Open**: Open report in VS Code
+- **Reveal**: Reveal file in OS file explorer
+- **Folder**: Open report's containing folder
+- **Archive**: Move report into archive folder
+- **Delete**: Permanently remove report (with confirmation)
+
+## 🔎 Report Filters
+
+- Search by report name or path
+- Filter by format: JSON, Markdown, HTML, Executive
+- Sort by: newest, oldest, name A-Z, name Z-A
+
+## 📘 Detailed 0.3 Playbook
+
+- Full upgrade and operator guide: `Docs/WHATS_NEW_0.3_DEEP_DIVE.md`
+- Includes step-by-step usage for trend view, timed suppression, extension breakdown reports, policy conflict handling, and cache tuning.
+- Includes Mermaid visuals for end-to-end scanner and report lifecycle workflows.
 
 ## 🔧 Troubleshooting
 
@@ -255,8 +334,9 @@ Watch out for:
 
 ---
 
-**Quick Help**: Press `Ctrl+Shift+P` and type "Security Auditor" to see all commands
+**Quick Help**: Press `Ctrl+Shift+P` and type "BEYLIM VSC Scanner" to see all commands
 
-**Panel Location**: Explorer sidebar → Security Auditor (🔒 icon)
+**Panel Location**: Explorer sidebar → BEYLIM VSC Scanner (🔒 icon)
 
-**Current Version**: 0.1.0
+**Current Version**: 0.3.0
+

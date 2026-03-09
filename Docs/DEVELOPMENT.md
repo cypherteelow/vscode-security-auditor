@@ -1,4 +1,22 @@
-# Development Guide - VSCode Security Auditor
+# Development Guide - BEYLIM VSC Scanner
+
+## 0.3.0 Developer Update
+
+This version introduces several internal workflow and architecture changes that affect development and debugging:
+
+- `src/ui/dashboardView.ts`: dashboard webview + Reports Center interactions (history/search/filter/archive/delete).
+- `src/ui/treeGrouping.ts`: policy-aware grouping helper used by the tree provider.
+- `src/utils/suppressions.ts`: timed false-positive suppression model, parsing, and cleanup.
+- `src/tests/treeGrouping.test.ts`: policy grouping regression coverage.
+- `src/extension.ts`: scan lock recovery, trend snapshot persistence, on-demand detail scans, non-blocking policy popups.
+- `src/services/staticScanner.ts`: incremental cache TTL and suppression-aware scan output.
+- `src/services/riskAnalyzer.ts`: explainable weighted risk contribution breakdown.
+
+When extending scanner behavior, validate all three surfaces together:
+
+1. Tree experience (`SecurityTreeViewProvider` + grouping helpers)
+2. Dashboard webview actions (`DashboardViewProvider`)
+3. Report outputs (`ReportGeneratorService`)
 
 ## Setup Development Environment
 
@@ -13,7 +31,7 @@
 
 1. **Clone the repository**:
 ```bash
-cd "c:\work\VSCode Security Auditor Extension"
+cd "c:\work\BEYLIM VSC Scanner Extension"
 ```
 
 2. **Install dependencies**:
@@ -34,7 +52,7 @@ npm run watch
 ## Project Structure
 
 ```
-VSCode Security Auditor Extension/
+BEYLIM VSC Scanner Extension/
 ├── .vscode/
 │   ├── launch.json          # Debug configurations
 │   ├── tasks.json           # Build tasks
@@ -170,7 +188,7 @@ export class StaticScannerService {
     "commands": [
       {
         "command": "vscode-security-auditor.myNewCommand",
-        "title": "Security Auditor: My New Command"
+        "title": "BEYLIM VSC Scanner: My New Command"
       }
     ]
   }
@@ -394,7 +412,7 @@ This creates a `.vsix` file that can be:
 ### Install Packaged Extension
 
 ```bash
-code --install-extension vscode-security-auditor-0.1.0.vsix
+code --install-extension vscode-security-auditor-0.3.0.vsix
 ```
 
 ## Common Issues
@@ -513,3 +531,4 @@ After setup:
 6. Experiment with risk scoring
 
 Happy coding! 🚀
+

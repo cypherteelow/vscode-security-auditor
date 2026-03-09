@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Run Security Auditor Extension",
+      "name": "Run BEYLIM VSC Scanner Extension",
       "type": "extensionHost",
       "request": "launch",
       "args": [

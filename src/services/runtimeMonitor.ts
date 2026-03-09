@@ -124,7 +124,7 @@ export class RuntimeMonitorService {
 
     if (recentFileEvents.length > 50) {
       vscode.window.showWarningMessage(
-        'Security Auditor: Detected rapid file access pattern - potential scanning behavior'
+        'BEYLIM VSC Scanner: Detected rapid file access pattern - potential scanning behavior'
       );
     }
 
@@ -138,7 +138,7 @@ export class RuntimeMonitorService {
           path.includes('credentials') ||
           path.includes('.env')) {
         vscode.window.showWarningMessage(
-          `Security Auditor: Sensitive file accessed: ${path}`
+          `BEYLIM VSC Scanner: Sensitive file accessed: ${path}`
         );
       }
     }
@@ -240,3 +240,4 @@ export class RuntimeMonitorService {
     return this.monitoringEnabled;
   }
 }
+

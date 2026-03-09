@@ -55,7 +55,11 @@ export const KNOWN_CVE_DEPENDENCIES: CveDependencyRule[] = [
 ];
 
 export function isTrustedPublisher(publisher: string): boolean {
-  const normalized = publisher.toLowerCase();
+  const normalized = (publisher || '').toLowerCase();
+  if (!normalized) {
+    return false;
+  }
+
   if (TRUSTED_PUBLISHERS.has(normalized)) {
     return true;
   }
@@ -64,7 +68,10 @@ export function isTrustedPublisher(publisher: string): boolean {
 }
 
 export function isTrustedExtension(extensionInfo: ExtensionInfo): boolean {
-  const extensionId = extensionInfo.id.toLowerCase();
+  const extensionId = (extensionInfo?.id || '').toLowerCase();
+  if (!extensionId) {
+    return false;
+  }
 
   if (extensionInfo.isBuiltin) {
     return true;
