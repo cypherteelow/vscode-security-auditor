@@ -6,6 +6,57 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 - Reserved for upcoming changes.
 
+## [0.3.4] - 2026-03-10
+
+### Added
+
+- Detailed finding type labels across JSON/Markdown/HTML report outputs.
+- Report-level detailed findings filter setting: `securityAuditor.reportDetailedFindingTypes`.
+- Risk type weighting setting: `securityAuditor.findingTypeWeights` with recommended baseline defaults.
+- Expanded in-product "How Scanning Works" deep-dive content with glossary and active settings context.
+
+### Changed
+
+- Default score weighting profile now uses a balanced baseline:
+  - CVE `1.6`, Vulnerability `1.2`, Over-Privileged `0.75`, Reputation `0.5`, Behavioral `1.3`.
+- Report sections now explicitly distinguish extension risk-level counts from finding severity counts.
+- Extension breakdown exports now use explicit extension-only scope wording.
+- README, USER_GUIDE, QUICK_REFERENCE, and INSTALL docs updated for 0.3.4 behavior and settings.
+
+### Fixed
+
+- Reduced count-mismatch confusion by clarifying metric scope and section labels in report outputs.
+- Improved consistency between score explanations, report detail sections, and configuration semantics.
+
+### Notes
+
+- For expanded patch detail, see:
+  - `BSA Release Notes V0.3.4.md`
+
+## [0.3.3] - 2026-03-09
+
+### Added
+
+- Extension-attributed CVE and over-privileged reporting in all-scan exports (Markdown/HTML/JSON) including extension name and extension ID.
+- Full-scan per-extension rollups for CVE and over-privileged findings.
+- Dual-source advisory linking so corroborated findings include both NVD and OSV references.
+
+### Changed
+
+- CVE source attribution now prefers NVD for corroborated findings while retaining OSV corroboration context.
+- Monitoring setting descriptions updated to document NVD-first plus OSV corroboration behavior.
+- Extension marketplace metadata refreshed for current feature positioning and updated logo asset.
+
+### Fixed
+
+- Removed ambiguity in all-scan report sections by explicitly showing which extension each CVE/over-privileged finding belongs to.
+- Aligned settings verification wording with live CVE source behavior.
+
+### Notes
+
+- For expanded patch detail, see:
+  - `BSA Release Notes V0.3.3.md`
+
 ## [0.3.1] - 2026-03-08
 
 ### Added

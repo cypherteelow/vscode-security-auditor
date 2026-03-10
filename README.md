@@ -1,17 +1,16 @@
 # BEYLIM VSC Scanner
 
-A comprehensive security scanner and monitoring solution for Visual Studio Code extensions. This extension identifies malicious, unsafe, or high-risk VSCode extensions to protect your development environment, source code, credentials, and intellectual property.
+A comprehensive extension risk scanner for anyone using Visual Studio Code. BEYLIM VSC Scanner identifies malicious, unsafe, or high-risk VS Code extensions to help protect your environment, source code, credentials, and intellectual property.
 
 ## 🔒 Overview
 
-VSCode extensions operate with significant access to your workspace, files, credentials, and system resources. Most security tools lack visibility into extension behavior, creating a growing attack surface in development environments. BEYLIM VSC Scanner provides enterprise-grade security monitoring and governance for your extensions.
+VS Code extensions operate with significant access to your workspace, files, credentials, and system resources. Most tools lack visibility into extension behavior, creating a growing attack surface in development environments. BEYLIM VSC Scanner provides practical, evidence-based security visibility for individual developers, engineering teams, and security teams.
 
 ## ✨ Features
 
 ### 🔍 Extension Discovery & Enumeration
 - Automatically detect all installed extensions
 - Collect comprehensive metadata about each extension
-- Track installation history and sources
 - Monitor extension capabilities and permissions
 
 ### 🛡️ Static Code Analysis
@@ -19,6 +18,7 @@ VSCode extensions operate with significant access to your workspace, files, cred
 - Detect obfuscated or suspicious code
 - Identify unsafe API usage
 - Analyze dependencies for vulnerabilities
+- Resolve live CVE exposure using NIST NVD as primary with OSV corroboration by default
 - Detect suspicious network endpoints
 - Identify credential access patterns
 
@@ -47,6 +47,7 @@ VSCode extensions operate with significant access to your workspace, files, cred
 - Export reports in JSON, Markdown, or HTML formats
 - Generate and export a one-page executive security view in HTML or Markdown
 - Generate and export extension-specific breakdown reports
+- Verify scanner behavior with a settings evidence report
 - Track risk movement with a dedicated trend view
 - Manage past reports from the Dashboard (search, filter, sort, archive, delete)
 - View detailed security findings
@@ -60,27 +61,29 @@ VSCode extensions operate with significant access to your workspace, files, cred
 - Enforce blocklist precedence over allowlist with conflict guardrails
 - Time-bound false-positive suppressions with expiration
 - Detect stale scan data and show freshness indicators in tree views
-- Centralized security governance
+- Centralized policy management for any VS Code user
 - Bulk policy management
 
-## 🆕 Version 0.3.0 Highlights
+## 🆕 Version 0.3.4 Highlights
 
-- **Branding update** to BEYLIM VSC Scanner across command surfaces and UI labels
-- **Scan stability hardening**:
-  - stale scan lock recovery for interrupted flows
-  - non-blocking policy/escalation prompts so scans complete reliably
-- **Extension details reliability**:
-  - on-demand fallback scan when details are requested for an extension not yet cached
-- **Explainable scoring**:
-  - weighted contribution breakdown for CVE, Vulnerability, Over-Privileged, Behavioral, Reputation
-- **Trend intelligence**:
-  - risk distribution deltas and movement tracking between scans
-- **Policy and governance enhancements**:
-  - conflict prompts and explicit blocklist precedence handling
-  - allowlisted risk escalation alerts
-- **Large-set performance improvements**:
-  - incremental scan cache with configurable max age
-  - suppression filtering integrated into scan pipeline
+- **Scope-safe reporting clarity** across full, executive, and extension reports:
+  - side-by-side comparison of extension risk-level counts vs finding-severity counts
+  - explicit labels for all-findings totals vs subset tables
+  - extension-only scope messaging in extension breakdown reports
+- **Detailed findings now include explicit finding type labels** in JSON, Markdown, and HTML exports.
+- **Configurable detailed finding filtering** via `securityAuditor.reportDetailedFindingTypes`.
+- **Configurable risk type weighting** via `securityAuditor.findingTypeWeights` with recommended baseline defaults:
+  - CVE `1.6`, Vulnerability `1.2`, Over-Privileged `0.75`, Reputation `0.5`, Behavioral `1.3`
+- **Expanded in-product deep dive** (`How Scanning Works`) with:
+  - end-to-end scan pipeline
+  - score interpretation guidance
+  - active settings display
+  - glossary of key terms
+- **NVD/OSV evidence model and telemetry remain aligned** with settings-verification output.
+
+Detailed release narrative:
+
+- `release-notes/BSA Release Notes V0.3.4.md`
 
 ## 📘 0.3 Deep Dive Guide
 
@@ -123,7 +126,8 @@ Explorer Sidebar
    │  ├─ Risk Snapshot cards
    │  ├─ Reports Center
    │  ├─ Security Settings actions
-   │  └─ All Dashboard Actions selector
+    │  ├─ All Dashboard Actions selector
+    │  └─ How It Works panel
    ├─ Scan Results
    │  ├─ BLOCKLIST (top-level)
    │  ├─ CRITICAL/HIGH/MEDIUM/LOW/SAFE groups
@@ -133,7 +137,7 @@ Explorer Sidebar
 
 ```mermaid
 flowchart LR
-  A[Discover Extensions] --> B[Static + Live CVE Scan]
+  A[Discover Extensions] --> B[Static + Live CVE Scan (NVD Primary + OSV Corroboration)]
   B --> C[Suppression + Cache Layer]
   C --> D[Explainable Risk Scoring]
   D --> E[Policy Evaluation]
@@ -162,7 +166,8 @@ Access all commands via Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`):
 - **BEYLIM VSC Scanner: Manage Blocklist** - View current blocklisted extensions and add/remove entries interactively
 - **BEYLIM VSC Scanner: Show Risk Trend View** - View movement and deltas since prior scans
 - **BEYLIM VSC Scanner: Suppress Finding (Timed)** - Suppress validated false positives until expiry
-- **BEYLIM VSC Scanner: How Scanning Works** - Explain CVEs vs vulnerabilities vs over-privileged findings
+- **BEYLIM VSC Scanner: How Scanning Works** - Open a deep-dive explainer for pipeline, scoring logic, section scope, and glossary
+- **BEYLIM VSC Scanner: About BEYLIM** - Open product and platform information
 - **BEYLIM VSC Scanner: Verify Settings Effectiveness** - Open a runtime evidence report proving settings behavior from the latest scan
 - **BEYLIM VSC Scanner: Open Settings** - Open BEYLIM VSC Scanner settings
 
@@ -199,11 +204,23 @@ BEYLIM VSC Scanner classifies findings into five clear types:
 
 ## 🔄 Live Intelligence (How Data Stays Current)
 
-- **Live CVEs:** During each scan, dependency versions are checked against live OSV advisories.
+- **Live CVEs:** During each scan, dependency CVEs are checked with NVD as primary and OSV corroboration enabled by default.
 - **Community Signals:** During each scan, Marketplace and (optionally) GitHub metadata are refreshed.
 - **Version Freshness:** Installed extension version is compared with latest Marketplace version when available.
 - **Built-in Extensions:** Some built-in VS Code components may not have Marketplace listings; this is expected.
 - **Important:** Community and popularity signals are supporting context, not proof of safety.
+
+## 🧠 How Scanning Works (Deep Dive + Glossary)
+
+Use command: **BEYLIM VSC Scanner: How Scanning Works** to open the in-product deep dive.
+
+The deep dive explains:
+
+- End-to-end scan stages from discovery to report generation
+- Why section counts can differ (extension risk counts vs finding severity counts vs filtered detailed findings)
+- Risk-score drivers and current active settings
+- Recommended baseline weight profile and tuning guidance
+- Full glossary for key security and scoring terms
 
 ## ⚙️ Configuration
 
@@ -249,8 +266,11 @@ Configure the extension via VSCode settings (`File > Preferences > Settings` or 
   // Monitor AI-powered extensions
   "securityAuditor.enableAIMonitoring": true,
 
-  // Query OSV.dev for live dependency CVEs
+  // Enable live CVE checks using NVD (primary) plus OSV corroboration
   "securityAuditor.enableLiveCveChecks": true,
+
+  // Validate discovered CVEs against NIST NVD and mark dual-source corroboration
+  "securityAuditor.enableNvdCrossCheck": true,
 
   // Query VS Code Marketplace for community trust signals
   "securityAuditor.enableOnlineReputation": true,
@@ -300,13 +320,40 @@ Configure the extension via VSCode settings (`File > Preferences > Settings` or 
   ],
 
   // Archive destination used by Dashboard > Archive action
-  "securityAuditor.reportArchiveFolder": "security-report-archive"
+  "securityAuditor.reportArchiveFolder": "security-report-archive",
+
+  // Which finding types appear in detailed findings sections
+  // (summary totals remain unfiltered)
+  "securityAuditor.reportDetailedFindingTypes": [
+    "cve",
+    "vulnerability",
+    "over-privileged",
+    "reputation",
+    "behavioral"
+  ]
+}
+```
+
+### Risk Scoring Settings
+
+```json
+{
+  // Relative type importance in risk scoring (recommended baseline)
+  "securityAuditor.findingTypeWeights": {
+    "cve": 1.6,
+    "vulnerability": 1.2,
+    "overPrivileged": 0.75,
+    "reputation": 0.5,
+    "behavioral": 1.3
+  }
 }
 ```
 
 - `reportHistoryFolders` supports absolute paths, relative paths, and environment variables.
 - Relative paths resolve from the first workspace folder.
 - There is no in-dashboard "pin folder" button; additional folders are set with `securityAuditor.reportHistoryFolders`.
+- `reportDetailedFindingTypes` controls only detailed tables/cards in report outputs.
+- `findingTypeWeights` adjusts score emphasis by finding type.
 
 ## 🎯 Risk Levels
 

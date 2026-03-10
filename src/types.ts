@@ -212,5 +212,6 @@ export interface AuditReport {
   topRisks: ExtensionInfo[];
   findings: SecurityFinding[];
   recommendations: string[];
+  scanResults?: ScanResult[];
   trend?: ScanTrendSummary;
 }

@@ -15,7 +15,7 @@
 If you have the `.vsix` package file:
 
 ```bash
-code --install-extension vscode-security-auditor-0.3.0.vsix
+code --install-extension vscode-security-auditor-0.3.4.vsix
 ```
 
 Or through VSCode:
@@ -77,7 +77,7 @@ This creates the `out/` directory with compiled JavaScript files.
 
 Expected output:
 ```
-> vscode-security-auditor@0.3.0 compile
+> vscode-security-auditor@0.3.4 compile
 > tsc -p ./
 ```
 
@@ -159,13 +159,13 @@ npm run compile
 vsce package
 ```
 
-This creates a `.vsix` file (e.g., `vscode-security-auditor-0.3.0.vsix`) in the project root.
+This creates a `.vsix` file (e.g., `vscode-security-auditor-0.3.4.vsix`) in the project root.
 
 Expected output:
 ```
 Executing prepublish script 'npm run vscode:prepublish'...
 ...
-DONE  Packaged: c:\work\BEYLIM VSC Scanner Extension\vscode-security-auditor-0.3.0.vsix (150 files, 1.2MB)
+DONE  Packaged: c:\work\BEYLIM VSC Scanner Extension\vscode-security-auditor-0.3.4.vsix (150 files, 1.2MB)
 ```
 
 ### Step 4: Test the Package
@@ -173,7 +173,7 @@ DONE  Packaged: c:\work\BEYLIM VSC Scanner Extension\vscode-security-auditor-0.3
 Install the packaged extension:
 
 ```bash
-code --install-extension vscode-security-auditor-0.3.0.vsix
+code --install-extension vscode-security-auditor-0.3.4.vsix
 ```
 
 Or:
@@ -207,9 +207,9 @@ vsce publish
 
 Or publish specific version:
 ```bash
-vsce publish major  # 0.3.0 -> 1.0.0
-vsce publish minor  # 0.3.0 -> 0.4.0
-vsce publish patch  # 0.3.0 -> 0.3.1
+vsce publish major  # 0.3.4 -> 1.0.0
+vsce publish minor  # 0.3.4 -> 0.4.0
+vsce publish patch  # 0.3.4 -> 0.3.5
 ```
 
 ## Troubleshooting

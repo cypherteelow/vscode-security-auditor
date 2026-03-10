@@ -23,6 +23,9 @@ export interface ScannerTelemetrySnapshot {
   liveCveQueries: number;
   liveCveRequestCount: number;
   liveCveFindings: number;
+  nvdCrossCheckEnabled: boolean;
+  nvdRequestCount: number;
+  nvdConfirmedFindings: number;
   onlineReputationEnabled: boolean;
   marketplaceLookupCount: number;
   githubReputationEnabled: boolean;
@@ -40,6 +43,7 @@ interface CachedScanEntry {
  */
 export class StaticScannerService {
   private scanCache: Map<string, CachedScanEntry> = new Map();
+  private nvdCveValidationCache: Map<string, boolean> = new Map();
   private activeTelemetry: ScannerTelemetrySnapshot = this.createTelemetrySnapshot();
   private lastTelemetry: ScannerTelemetrySnapshot = this.createTelemetrySnapshot();
 
@@ -75,6 +79,9 @@ export class StaticScannerService {
       liveCveQueries: 0,
       liveCveRequestCount: 0,
       liveCveFindings: 0,
+      nvdCrossCheckEnabled: config.get<boolean>('enableNvdCrossCheck', true),
+      nvdRequestCount: 0,
+      nvdConfirmedFindings: 0,
       onlineReputationEnabled: config.get<boolean>('enableOnlineReputation', true),
       marketplaceLookupCount: 0,
       githubReputationEnabled: config.get<boolean>('enableGitHubReputation', true),
@@ -462,7 +469,8 @@ export class StaticScannerService {
 
       if (this.isLiveCveCheckEnabled()) {
         const liveCveFindings = await this.scanLiveCvesFromOSV(allDeps);
-        findings.push(...liveCveFindings);
+        const nvdCorroboratedFindings = await this.crossCheckLiveCvesWithNvd(liveCveFindings);
+        findings.push(...nvdCorroboratedFindings);
       }
 
       // Check for outdated or unpinned versions
@@ -552,6 +560,82 @@ export class StaticScannerService {
       return findings;
     } catch {
       return [];
+    }
+  }
+
+  private async crossCheckLiveCvesWithNvd(findings: SecurityFinding[]): Promise<SecurityFinding[]> {
+    if (!this.isNvdCrossCheckEnabled()) {
+      return findings;
+    }
+
+    const cveIds = Array.from(new Set(
+      findings
+        .map(finding => finding.cveId)
+        .filter((cveId): cveId is string => typeof cveId === 'string' && cveId.startsWith('CVE-'))
+    )).slice(0, 12);
+
+    if (cveIds.length === 0) {
+      return findings;
+    }
+
+    const confirmedByNvd = new Set<string>();
+
+    for (const cveId of cveIds) {
+      const isConfirmed = await this.lookupNvdCve(cveId);
+      if (isConfirmed) {
+        confirmedByNvd.add(cveId);
+      }
+    }
+
+    if (confirmedByNvd.size === 0) {
+      return findings;
+    }
+
+    return findings.map(finding => {
+      const cveId = finding.cveId;
+      if (!cveId || !confirmedByNvd.has(cveId)) {
+        return finding;
+      }
+
+      this.activeTelemetry.nvdConfirmedFindings += 1;
+
+      return {
+        ...finding,
+        evidence: `${finding.evidence}; source: NVD; corroborated with OSV`,
+        confidence: Math.min(1, Number((finding.confidence + 0.01).toFixed(2)))
+      };
+    });
+  }
+
+  private async lookupNvdCve(cveId: string): Promise<boolean | undefined> {
+    if (this.nvdCveValidationCache.has(cveId)) {
+      return this.nvdCveValidationCache.get(cveId);
+    }
+
+    this.activeTelemetry.nvdRequestCount += 1;
+
+    try {
+      const response = await nodeFetch(
+        `https://services.nvd.nist.gov/rest/json/cves/2.0?cveId=${encodeURIComponent(cveId)}`,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'application/json',
+            'User-Agent': 'vscode-security-auditor'
+          }
+        }
+      );
+
+      if (!response.ok) {
+        return undefined;
+      }
+
+      const payload = await response.json();
+      const matched = Array.isArray(payload?.vulnerabilities) && payload.vulnerabilities.length > 0;
+      this.nvdCveValidationCache.set(cveId, matched);
+      return matched;
+    } catch {
+      return undefined;
     }
   }
 
@@ -1046,6 +1130,10 @@ export class StaticScannerService {
     return this.activeTelemetry.liveCveEnabled;
   }
 
+  private isNvdCrossCheckEnabled(): boolean {
+    return this.activeTelemetry.nvdCrossCheckEnabled;
+  }
+
   private isOnlineReputationEnabled(): boolean {
     return this.activeTelemetry.onlineReputationEnabled;
   }
@@ -1066,6 +1154,7 @@ export class StaticScannerService {
       String(installTimestamp),
       this.activeTelemetry.aiMonitoringEnabled ? 'ai1' : 'ai0',
       this.activeTelemetry.liveCveEnabled ? 'cve1' : 'cve0',
+      this.activeTelemetry.nvdCrossCheckEnabled ? 'nvd1' : 'nvd0',
       this.activeTelemetry.onlineReputationEnabled ? 'rep1' : 'rep0',
       this.activeTelemetry.githubReputationEnabled ? 'gh1' : 'gh0'
     ].join('|');

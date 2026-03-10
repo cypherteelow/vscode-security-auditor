@@ -4,6 +4,18 @@
 
 This VSCode extension project has been successfully created according to the high-level requirements specification. The extension is a comprehensive security scanner and monitor for VSCode extensions.
 
+## 🆕 0.3.4 Incremental Delivery Summary
+
+Version 0.3.4 expands explainability and report/governance control:
+
+- **Count-scope clarity improvements** in reports (extension risk levels vs finding severities).
+- **Detailed finding type labeling** added across JSON/Markdown/HTML outputs.
+- **Detailed findings filtering** through `securityAuditor.reportDetailedFindingTypes`.
+- **Configurable type weighting** through `securityAuditor.findingTypeWeights`.
+- **Recommended baseline score weights** standardized in settings and runtime defaults.
+- **Deeper in-product model explanation** with glossary and active-setting context.
+- **Synchronized documentation updates** across README, user guide, quick reference, install guide, and release notes.
+
 ## 🆕 0.3.0 Incremental Delivery Summary
 
 Beyond the initial project baseline, version 0.3.0 adds major capabilities:
@@ -116,7 +128,10 @@ BEYLIM VSC Scanner Extension/
 ├── README.md                         ✅ Main documentation
 ├── release-notes/
 │   ├── CHANGELOG.md                  ✅ Version history
-│   └── BSA Release Notes V0.2.md     ✅ Detailed release notes
+│   ├── BSA Release Notes V0.2.md      ✅ Detailed release notes
+│   ├── BSA Release Notes V0.3.1.md    ✅ Detailed release notes
+│   ├── BSA Release Notes V0.3.3.md    ✅ Detailed release notes
+│   └── BSA Release Notes V0.3.4.md    ✅ Detailed release notes
 ├── LICENSE                           ✅ MIT License
 ├── INSTALL.md                        ✅ Installation guide
 └── QUICK_REFERENCE.md                ✅ Quick reference

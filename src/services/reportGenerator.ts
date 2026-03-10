@@ -1,8 +1,59 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { AuditReport, ExtensionInfo, RiskLevel, SecurityFinding, ScanResult, ScanTrendSummary } from '../types';
-import { countFindingsByType, getVulnerabilityExposureCount } from '../utils/findingType';
+import { AuditReport, ExtensionInfo, FindingCategory, FindingType, RiskLevel, SecurityFinding, ScanResult, ScanTrendSummary } from '../types';
+import { countFindingsByType, resolveFindingType } from '../utils/findingType';
+
+interface SeverityCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  info: number;
+}
+
+interface CveDetailRow {
+  cveId: string;
+  source: 'OSV' | 'NVD';
+  nvdCorroborated: boolean;
+  severity: string;
+  title: string;
+  description: string;
+  evidence: string;
+  recommendation: string;
+}
+
+interface OverPrivilegedDetailRow {
+  severity: string;
+  title: string;
+  description: string;
+  evidence: string;
+  recommendation: string;
+}
+
+interface ExtensionCveDetailRow extends CveDetailRow {
+  extensionName: string;
+  extensionId: string;
+}
+
+interface ExtensionOverPrivilegedDetailRow extends OverPrivilegedDetailRow {
+  extensionName: string;
+  extensionId: string;
+}
+
+interface ExtensionFindingCountRow {
+  extensionName: string;
+  extensionId: string;
+  count: number;
+}
+
+interface FindingTypeSeverityCounts {
+  cve: SeverityCounts;
+  vulnerability: SeverityCounts;
+  overPrivileged: SeverityCounts;
+  reputation: SeverityCounts;
+  behavioral: SeverityCounts;
+}
 
 /**
  * Service for generating security audit reports
@@ -28,7 +79,7 @@ export class ReportGeneratorService {
     }
 
     // Sort extensions by risk score
-    const sortedResults = scanResults
+    const sortedResults = [...scanResults]
       .sort((a, b) => b.riskScore - a.riskScore);
 
     const topRisks = sortedResults
@@ -45,6 +96,7 @@ export class ReportGeneratorService {
       topRisks,
       findings: allFindings,
       recommendations,
+      scanResults: [...scanResults],
       trend
     };
   }
@@ -89,10 +141,56 @@ export class ReportGeneratorService {
    * Export report to JSON
    */
   public async exportToJSON(report: AuditReport): Promise<string> {
+    const severityCounts = this.getSeverityCounts(report.findings);
+    const cveRows = this.collectReportCveRows(report);
+    const overPrivilegedRows = this.collectReportOverPrivilegedRows(report);
+    const cveSeverityCounts = this.getSeverityCountsFromRows(cveRows);
+    const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
+    const detailedTypeFilter = this.getDetailedFindingTypeFilter();
+    const detailedFindings = this.filterFindingsByDetailedType(report.findings, detailedTypeFilter).map(finding => ({
+      ...finding,
+      resolvedFindingType: this.findingTypeLabel(resolveFindingType(finding))
+    }));
+
+    const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
+    const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
+
+    const cveRegistry = cveRowsDetailed.map(row => ({
+      cveId: row.cveId,
+      findingType: this.findingTypeLabel(FindingType.CVE),
+      extensionName: row.extensionName,
+      extensionId: row.extensionId,
+      source: row.source,
+      nvdCorroborated: row.nvdCorroborated,
+      severity: row.severity,
+      title: row.title,
+      explanation: row.description,
+      evidence: row.evidence,
+      recommendation: row.recommendation,
+      advisoryUrl: this.cveReferenceUrl(row.cveId, row.source)
+    }));
+    const overPrivilegedRegistry = overPrivilegedRowsDetailed.map(row => ({
+      findingType: this.findingTypeLabel(FindingType.OVER_PRIVILEGED),
+      extensionName: row.extensionName,
+      extensionId: row.extensionId,
+      severity: row.severity,
+      title: row.title,
+      explanation: row.description,
+      evidence: row.evidence,
+      recommendation: row.recommendation
+    }));
+
     // Convert Map to object for JSON serialization
     const reportData = {
       ...report,
-      riskDistribution: Object.fromEntries(report.riskDistribution)
+      riskDistribution: Object.fromEntries(report.riskDistribution),
+      severityCounts,
+      cveSeverityCounts,
+      overPrivilegedSeverityCounts,
+      detailedFindingTypeFilter: this.formatDetailedFindingTypeFilter(detailedTypeFilter),
+      detailedFindings,
+      cveRegistry,
+      overPrivilegedRegistry
     };
 
     return JSON.stringify(reportData, null, 2);
@@ -102,18 +200,97 @@ export class ReportGeneratorService {
    * Export report to Markdown
    */
   public async exportToMarkdown(report: AuditReport): Promise<string> {
+    const typeCounts = countFindingsByType(report.findings);
+    const findingSeverityCounts = this.getSeverityCounts(report.findings);
+    const cveRows = this.collectReportCveRows(report);
+    const overPrivilegedRows = this.collectReportOverPrivilegedRows(report);
+    const detailedTypeFilter = this.getDetailedFindingTypeFilter();
+    const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
+    const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
+    const cveSeverityCounts = this.getSeverityCountsFromRows(cveRows);
+    const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
+    const cveByExtension = this.summarizeRowsByExtension(cveRows);
+    const overPrivilegedByExtension = this.summarizeRowsByExtension(overPrivilegedRows);
+
     let md = '# VSCode Security Audit Report\n\n';
     md += `**Generated:** ${report.generatedAt.toLocaleString()}\n\n`;
     md += `**Total Extensions:** ${report.totalExtensions}\n`;
-    md += `**Scanned Extensions:** ${report.scannedExtensions}\n\n`;
+    md += `**Scanned Extensions:** ${report.scannedExtensions}\n`;
+    md += `**Detailed Findings Filter:** ${this.formatDetailedFindingTypeFilter(detailedTypeFilter)}\n\n`;
 
-    md += '## Risk Distribution\n\n';
+    md += '## Extension Risk Level Distribution\n\n';
     md += '| Risk Level | Count |\n';
-    md += '|------------|-------|\n';
+    md += '|---|---:|\n';
     for (const [level, count] of report.riskDistribution.entries()) {
-      md += `| ${level.toUpperCase()} | ${count} |\n`;
+      md += `| ${this.markdownSeverityLabel(level)} | ${count} |\n`;
     }
     md += '\n';
+
+    md += '## Critical and High Comparison\n\n';
+    md += '| Metric | Critical | High |\n';
+    md += '|---|---:|---:|\n';
+    md += `| Extensions (risk level) | ${report.riskDistribution.get(RiskLevel.CRITICAL) || 0} | ${report.riskDistribution.get(RiskLevel.HIGH) || 0} |\n`;
+    md += `| Findings (severity) | ${findingSeverityCounts.critical} | ${findingSeverityCounts.high} |\n\n`;
+
+    md += '## Finding Severity Breakdown (All Findings)\n\n';
+    md += '| Severity | Count |\n';
+    md += '|---|---:|\n';
+    md += `| ${this.markdownSeverityLabel('critical')} | ${findingSeverityCounts.critical} |\n`;
+    md += `| ${this.markdownSeverityLabel('high')} | ${findingSeverityCounts.high} |\n`;
+    md += `| ${this.markdownSeverityLabel('medium')} | ${findingSeverityCounts.medium} |\n`;
+    md += `| ${this.markdownSeverityLabel('low')} | ${findingSeverityCounts.low} |\n`;
+    md += `| ${this.markdownSeverityLabel('info')} | ${findingSeverityCounts.info} |\n\n`;
+
+    md += '## CVE Severity Breakdown\n\n';
+    md += '| Severity | Count |\n';
+    md += '|---|---:|\n';
+    md += `| ${this.markdownSeverityLabel('critical')} | ${cveSeverityCounts.critical} |\n`;
+    md += `| ${this.markdownSeverityLabel('high')} | ${cveSeverityCounts.high} |\n`;
+    md += `| ${this.markdownSeverityLabel('medium')} | ${cveSeverityCounts.medium} |\n`;
+    md += `| ${this.markdownSeverityLabel('low')} | ${cveSeverityCounts.low} |\n`;
+    md += `| ${this.markdownSeverityLabel('info')} | ${cveSeverityCounts.info} |\n\n`;
+
+    md += '## CVE Findings by Extension\n\n';
+    if (cveByExtension.length === 0) {
+      md += '- No CVE findings were mapped to scanned extensions.\n\n';
+    } else {
+      md += '| Extension | Extension ID | CVE Findings |\n';
+      md += '|---|---|---:|\n';
+      for (const row of cveByExtension) {
+        md += `| ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${row.count} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Over-Privileged Severity Breakdown\n\n';
+    md += '| Severity | Count |\n';
+    md += '|---|---:|\n';
+    md += `| ${this.markdownSeverityLabel('critical')} | ${overPrivilegedSeverityCounts.critical} |\n`;
+    md += `| ${this.markdownSeverityLabel('high')} | ${overPrivilegedSeverityCounts.high} |\n`;
+    md += `| ${this.markdownSeverityLabel('medium')} | ${overPrivilegedSeverityCounts.medium} |\n`;
+    md += `| ${this.markdownSeverityLabel('low')} | ${overPrivilegedSeverityCounts.low} |\n`;
+    md += `| ${this.markdownSeverityLabel('info')} | ${overPrivilegedSeverityCounts.info} |\n\n`;
+
+    md += '## Over-Privileged Findings by Extension\n\n';
+    if (overPrivilegedByExtension.length === 0) {
+      md += '- No over-privileged findings were mapped to scanned extensions.\n\n';
+    } else {
+      md += '| Extension | Extension ID | Over-Privileged Findings |\n';
+      md += '|---|---|---:|\n';
+      for (const row of overPrivilegedByExtension) {
+        md += `| ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${row.count} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Finding Type Summary\n\n';
+    md += '| Type | Count |\n';
+    md += '|---|---:|\n';
+    md += `| CVE | ${typeCounts.cve} |\n`;
+    md += `| Non-CVE Vulnerability | ${typeCounts.vulnerability} |\n`;
+    md += `| Over-Privileged | ${typeCounts.overPrivileged} |\n`;
+    md += `| Reputation | ${typeCounts.reputation} |\n`;
+    md += `| Behavioral | ${typeCounts.behavioral} |\n\n`;
 
     md += '## Since Last Scan\n\n';
     if (report.trend?.hasBaseline) {
@@ -127,19 +304,42 @@ export class ReportGeneratorService {
     }
 
     md += '## Top Risk Extensions\n\n';
+    md += '| # | Extension | Publisher | Risk Score | Risk Level | Findings | Critical | High | Medium |\n';
+    md += '|---:|---|---|---:|---|---:|---:|---:|---:|\n';
     for (let i = 0; i < Math.min(10, report.topRisks.length); i++) {
       const ext = report.topRisks[i];
-      md += `### ${i + 1}. ${ext.displayName}\n`;
-      md += `- **ID:** ${ext.id}\n`;
-      md += `- **Publisher:** ${ext.publisher}\n`;
-      md += `- **Version:** ${ext.version}\n`;
-      md += `- **Risk Score:** ${ext.riskScore}/100 (${ext.riskLevel?.toUpperCase()})\n`;
-      
-      if (ext.findings && ext.findings.length > 0) {
-        md += `- **Findings:** ${ext.findings.length}\n`;
-        md += '  - Critical: ' + ext.findings.filter(f => f.severity === 'critical').length + '\n';
-        md += '  - High: ' + ext.findings.filter(f => f.severity === 'high').length + '\n';
-        md += '  - Medium: ' + ext.findings.filter(f => f.severity === 'medium').length + '\n';
+      const findings = ext.findings || [];
+      md += `| ${i + 1} | ${this.markdownCell(ext.displayName)} | ${this.markdownCell(ext.publisher)} | ${ext.riskScore || 0} | ${this.markdownCell((ext.riskLevel || 'unknown').toUpperCase())} | ${findings.length} | ${findings.filter(f => f.severity === 'critical').length} | ${findings.filter(f => f.severity === 'high').length} | ${findings.filter(f => f.severity === 'medium').length} |\n`;
+    }
+    md += '\n';
+
+    md += '## CVE Register (with Source and Explanation)\n\n';
+    if (!detailedTypeFilter.has(FindingType.CVE)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.CVE);
+    } else if (cveRowsDetailed.length === 0) {
+      md += '- No CVE findings were detected.\n\n';
+    } else {
+      md += '| CVE | Source | Type | Severity | Extension | Extension ID | Explanation | Advisory |\n';
+      md += '|---|---|---|---|---|---|---|---|\n';
+      for (const row of cveRowsDetailed) {
+        const dualSource = row.nvdCorroborated;
+        const sourceLabel = this.cveSourceLabel(row.source, dualSource);
+        const advisoryLinks = this.cveAdvisoryMarkdown(row.cveId, row.source, dualSource);
+        md += `| ${this.markdownCell(row.cveId)} | ${this.markdownCell(sourceLabel)} | ${this.markdownCell(this.findingTypeLabel(FindingType.CVE))} | ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.description)} | ${advisoryLinks} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Over-Privileged Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.OVER_PRIVILEGED)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.OVER_PRIVILEGED);
+    } else if (overPrivilegedRowsDetailed.length === 0) {
+      md += '- No over-privileged findings were detected.\n\n';
+    } else {
+      md += '| Severity | Type | Extension | Extension ID | Finding | Explanation | Recommendation |\n';
+      md += '|---|---|---|---|---|---|---|\n';
+      for (const row of overPrivilegedRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(this.findingTypeLabel(FindingType.OVER_PRIVILEGED))} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} | ${this.markdownCell(row.recommendation)} |\n`;
       }
       md += '\n';
     }
@@ -150,22 +350,9 @@ export class ReportGeneratorService {
     }
 
     md += '\n## Summary Statistics\n\n';
-    const totalFindings = report.findings.length;
-    const criticalFindings = report.findings.filter(f => f.severity === 'critical').length;
-    const highFindings = report.findings.filter(f => f.severity === 'high').length;
-    const typeCounts = countFindingsByType(report.findings);
-    const cveFindings = typeCounts.cve;
-    const vulnerabilityFindings = getVulnerabilityExposureCount(typeCounts);
-    const overPrivilegedFindings = typeCounts.overPrivileged;
-    const behavioralFindings = typeCounts.behavioral;
-    
-    md += `- **Total Findings:** ${totalFindings}\n`;
-    md += `- **Critical Findings:** ${criticalFindings}\n`;
-    md += `- **High Severity Findings:** ${highFindings}\n`;
-    md += `- **Known CVEs:** ${cveFindings}\n`;
-    md += `- **Vulnerability Exposure (CVE + Vulnerability):** ${vulnerabilityFindings}\n`;
-    md += `- **Over-Privileged Findings:** ${overPrivilegedFindings}\n`;
-    md += `- **Behavioral Findings:** ${behavioralFindings}\n`;
+    md += `- **Total Findings:** ${report.findings.length}\n`;
+    md += `- **CVE Findings Listed:** ${cveRowsDetailed.length}\n`;
+    md += `- **Over-Privileged Findings Listed:** ${overPrivilegedRowsDetailed.length}\n`;
 
     return md;
   }
@@ -179,11 +366,16 @@ export class ReportGeneratorService {
     const critical = scanResults.filter(r => r.riskLevel === RiskLevel.CRITICAL).length;
     const high = scanResults.filter(r => r.riskLevel === RiskLevel.HIGH).length;
     const medium = scanResults.filter(r => r.riskLevel === RiskLevel.MEDIUM).length;
+    const cveRows = this.collectCveRowsFromScanResults(scanResults);
+    const overPrivilegedRows = this.collectOverPrivilegedRowsFromScanResults(scanResults);
+    const detailedTypeFilter = this.getDetailedFindingTypeFilter();
+    const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
+    const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
+    const cveSeverityCounts = this.getSeverityCountsFromRows(cveRows);
+    const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
+    const findingSeverityCounts = this.getSeverityCounts(scanResults.flatMap(result => result.findings));
 
-    const cveFindings = scanResults.reduce((count, result) => {
-      const typeCounts = countFindingsByType(result.findings);
-      return count + typeCounts.cve;
-    }, 0);
+    const cveFindings = cveRows.length;
 
     const updateGaps = scanResults
       .map(result => {
@@ -210,14 +402,40 @@ export class ReportGeneratorService {
 
     let md = '# BEYLIM VSC Scanner Executive View\n\n';
     md += `**Generated:** ${generatedAt.toLocaleString()}  \n`;
-    md += `**Scope:** ${totalExtensions} installed extensions scanned\n\n`;
+    md += `**Scope:** ${totalExtensions} installed extensions scanned\n`;
+    md += `**Detailed Findings Filter:** ${this.formatDetailedFindingTypeFilter(detailedTypeFilter)}\n\n`;
 
     md += '## Executive Snapshot\n\n';
     md += `- **Critical Risk Extensions:** ${critical}\n`;
     md += `- **High Risk Extensions:** ${high}\n`;
     md += `- **Medium Risk Extensions:** ${medium}\n`;
     md += `- **Known CVE Findings:** ${cveFindings}\n`;
+    md += `- **Over-Privileged Findings:** ${overPrivilegedRows.length}\n`;
     md += `- **Extensions Behind Latest Version:** ${updateGaps.length}\n\n`;
+
+    md += '## Critical and High Comparison\n\n';
+    md += '| Metric | Critical | High |\n';
+    md += '|---|---:|---:|\n';
+    md += `| Extensions (risk level) | ${critical} | ${high} |\n`;
+    md += `| Findings (severity) | ${findingSeverityCounts.critical} | ${findingSeverityCounts.high} |\n\n`;
+
+    md += '## CVE Severity Breakdown\n\n';
+    md += '| Severity | Count |\n';
+    md += '|---|---:|\n';
+    md += `| ${this.markdownSeverityLabel('critical')} | ${cveSeverityCounts.critical} |\n`;
+    md += `| ${this.markdownSeverityLabel('high')} | ${cveSeverityCounts.high} |\n`;
+    md += `| ${this.markdownSeverityLabel('medium')} | ${cveSeverityCounts.medium} |\n`;
+    md += `| ${this.markdownSeverityLabel('low')} | ${cveSeverityCounts.low} |\n`;
+    md += `| ${this.markdownSeverityLabel('info')} | ${cveSeverityCounts.info} |\n\n`;
+
+    md += '## Over-Privileged Severity Breakdown\n\n';
+    md += '| Severity | Count |\n';
+    md += '|---|---:|\n';
+    md += `| ${this.markdownSeverityLabel('critical')} | ${overPrivilegedSeverityCounts.critical} |\n`;
+    md += `| ${this.markdownSeverityLabel('high')} | ${overPrivilegedSeverityCounts.high} |\n`;
+    md += `| ${this.markdownSeverityLabel('medium')} | ${overPrivilegedSeverityCounts.medium} |\n`;
+    md += `| ${this.markdownSeverityLabel('low')} | ${overPrivilegedSeverityCounts.low} |\n`;
+    md += `| ${this.markdownSeverityLabel('info')} | ${overPrivilegedSeverityCounts.info} |\n\n`;
 
     md += '## Policy Posture\n\n';
     md += `- **Risk Threshold Policy:** ${riskThreshold}\n`;
@@ -229,17 +447,48 @@ export class ReportGeneratorService {
     md += `- **Trusted Vendor Sensitivity:** ${trustedVendorSensitivity}\n\n`;
 
     md += '## Highest-Risk Extensions\n\n';
-    md += '| Extension | Publisher | Risk Score | CVEs | Update Gap |\n';
-    md += '|---|---|---:|---:|---|\n';
+    md += '| Extension | Publisher | Risk Score | Risk Level | CVEs | Update Gap |\n';
+    md += '|---|---|---:|---|---:|---|\n';
     for (const result of topRisks) {
       const cveCount = countFindingsByType(result.findings).cve;
       const marketSignal = result.extensionInfo.communitySignals?.find(signal => signal.source === 'vscode-marketplace');
       const updateGap = marketSignal?.updateAvailable
         ? `${marketSignal.installedVersion || '?'} → ${marketSignal.latestVersion || '?'}`
         : 'No';
-      md += `| ${result.extensionInfo.displayName} | ${result.extensionInfo.publisher} | ${result.riskScore}/100 | ${cveCount} | ${updateGap} |\n`;
+      md += `| ${this.markdownCell(result.extensionInfo.displayName)} | ${this.markdownCell(result.extensionInfo.publisher)} | ${result.riskScore}/100 | ${this.markdownCell(result.riskLevel.toUpperCase())} | ${cveCount} | ${this.markdownCell(updateGap)} |\n`;
     }
     md += '\n';
+
+    md += '## CVE Register (Source: OSV or NVD)\n\n';
+    if (!detailedTypeFilter.has(FindingType.CVE)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.CVE);
+    } else if (cveRowsDetailed.length === 0) {
+      md += '- No CVE findings were detected in this scan.\n\n';
+    } else {
+      md += '| CVE | Source | Type | Severity | Extension | Extension ID | Explanation | Advisory |\n';
+      md += '|---|---|---|---|---|---|---|---|\n';
+      for (const row of cveRowsDetailed) {
+        const dualSource = row.nvdCorroborated;
+        const sourceLabel = this.cveSourceLabel(row.source, dualSource);
+        const advisoryLinks = this.cveAdvisoryMarkdown(row.cveId, row.source, dualSource);
+        md += `| ${this.markdownCell(row.cveId)} | ${this.markdownCell(sourceLabel)} | ${this.markdownCell(this.findingTypeLabel(FindingType.CVE))} | ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.description)} | ${advisoryLinks} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Over-Privileged Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.OVER_PRIVILEGED)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.OVER_PRIVILEGED);
+    } else if (overPrivilegedRowsDetailed.length === 0) {
+      md += '- No over-privileged findings were detected in this scan.\n\n';
+    } else {
+      md += '| Severity | Type | Extension | Extension ID | Finding | Explanation |\n';
+      md += '|---|---|---|---|---|---|\n';
+      for (const row of overPrivilegedRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(this.findingTypeLabel(FindingType.OVER_PRIVILEGED))} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} |\n`;
+      }
+      md += '\n';
+    }
 
     md += '## Update Gaps\n\n';
     if (updateGaps.length === 0) {
@@ -277,11 +526,15 @@ export class ReportGeneratorService {
     const critical = scanResults.filter(r => r.riskLevel === RiskLevel.CRITICAL).length;
     const high = scanResults.filter(r => r.riskLevel === RiskLevel.HIGH).length;
     const medium = scanResults.filter(r => r.riskLevel === RiskLevel.MEDIUM).length;
-
-    const cveFindings = scanResults.reduce((count, result) => {
-      const typeCounts = countFindingsByType(result.findings);
-      return count + typeCounts.cve;
-    }, 0);
+    const cveRows = this.collectCveRowsFromScanResults(scanResults);
+    const overPrivilegedRows = this.collectOverPrivilegedRowsFromScanResults(scanResults);
+    const detailedTypeFilter = this.getDetailedFindingTypeFilter();
+    const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
+    const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
+    const cveSeverityCounts = this.getSeverityCountsFromRows(cveRows);
+    const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
+    const cveFindings = cveRows.length;
+    const findingSeverityCounts = this.getSeverityCounts(scanResults.flatMap(result => result.findings));
 
     const topRisks = [...scanResults]
       .sort((a, b) => b.riskScore - a.riskScore)
@@ -327,6 +580,98 @@ export class ReportGeneratorService {
           <span>${this.escapeHtml(item.marketSignal?.installedVersion || '?')} -> ${this.escapeHtml(item.marketSignal?.latestVersion || '?')}</span>
         </li>`).join('')
       : '<li>No update gaps detected from Marketplace signals.</li>';
+
+    const cveSeverityRows = [
+      { label: 'Critical', count: cveSeverityCounts.critical, cssClass: 'severity-critical' },
+      { label: 'High', count: cveSeverityCounts.high, cssClass: 'severity-high' },
+      { label: 'Medium', count: cveSeverityCounts.medium, cssClass: 'severity-medium' },
+      { label: 'Low', count: cveSeverityCounts.low, cssClass: 'severity-low' },
+      { label: 'Info', count: cveSeverityCounts.info, cssClass: 'severity-info' }
+    ].map(row => `
+      <tr>
+        <td><span class="severity-badge ${row.cssClass}">${this.escapeHtml(row.label.toUpperCase())}</span></td>
+        <td>${row.count}</td>
+      </tr>`).join('');
+
+    const overPrivilegedSeverityRows = [
+      { label: 'Critical', count: overPrivilegedSeverityCounts.critical, cssClass: 'severity-critical' },
+      { label: 'High', count: overPrivilegedSeverityCounts.high, cssClass: 'severity-high' },
+      { label: 'Medium', count: overPrivilegedSeverityCounts.medium, cssClass: 'severity-medium' },
+      { label: 'Low', count: overPrivilegedSeverityCounts.low, cssClass: 'severity-low' },
+      { label: 'Info', count: overPrivilegedSeverityCounts.info, cssClass: 'severity-info' }
+    ].map(row => `
+      <tr>
+        <td><span class="severity-badge ${row.cssClass}">${this.escapeHtml(row.label.toUpperCase())}</span></td>
+        <td>${row.count}</td>
+      </tr>`).join('');
+
+    const cveRegistryMarkup = !detailedTypeFilter.has(FindingType.CVE)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.CVE)
+      : cveRowsDetailed.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>CVE</th>
+            <th>Source</th>
+            <th>Type</th>
+            <th>Severity</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Explanation</th>
+            <th>Advisory</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${cveRowsDetailed.map(row => {
+            const dualSource = row.nvdCorroborated;
+            const sourceLabel = this.cveSourceLabel(row.source, dualSource);
+            const advisoryLinks = this.cveAdvisoryHtml(row.cveId, row.source, dualSource);
+
+            return `
+            <tr>
+              <td>${this.escapeHtml(row.cveId)}</td>
+              <td>${this.escapeHtml(sourceLabel)}</td>
+              <td>${this.escapeHtml(this.findingTypeLabel(FindingType.CVE))}</td>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${advisoryLinks}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No CVE findings were detected in this scan.</div>';
+
+    const overPrivilegedRegistryMarkup = !detailedTypeFilter.has(FindingType.OVER_PRIVILEGED)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.OVER_PRIVILEGED)
+      : overPrivilegedRowsDetailed.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Type</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${overPrivilegedRowsDetailed.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(this.findingTypeLabel(FindingType.OVER_PRIVILEGED))}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No over-privileged findings were detected in this scan.</div>';
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -583,6 +928,52 @@ export class ReportGeneratorService {
       background: #f7fbff;
     }
 
+    .registry-table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .registry-table th,
+    .registry-table td {
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      padding: 9px;
+      vertical-align: top;
+      font-size: 12px;
+      color: var(--ink-700);
+    }
+
+    .registry-table th {
+      background: #edf4fb;
+      color: var(--ink-500);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      font-weight: 700;
+    }
+
+    .severity-badge {
+      display: inline-block;
+      border-radius: 999px;
+      border: 1px solid currentColor;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+
+    .severity-critical { color: var(--critical); }
+    .severity-high { color: var(--high); }
+    .severity-medium { color: var(--medium); }
+    .severity-low { color: #2f7f7f; }
+    .severity-info { color: #507089; }
+
     @media (max-width: 880px) {
       .metrics { grid-template-columns: repeat(3, minmax(110px, 1fr)); }
       .split { grid-template-columns: 1fr; }
@@ -611,6 +1002,7 @@ export class ReportGeneratorService {
         <span class="chip">Extensions scanned: ${totalExtensions}</span>
         <span class="chip">Allowlist: ${allowList.length}</span>
         <span class="chip">Blocklist: ${blockList.length}</span>
+        <span class="chip">Detailed filter: ${this.escapeHtml(this.formatDetailedFindingTypeFilter(detailedTypeFilter))}</span>
       </div>
     </section>
 
@@ -621,6 +1013,62 @@ export class ReportGeneratorService {
       <article class="metric"><div class="metric-value medium">${medium}</div><div class="metric-label">Medium</div></article>
       <article class="metric"><div class="metric-value">${cveFindings}</div><div class="metric-label">Known CVEs</div></article>
       <article class="metric"><div class="metric-value">${updateGaps.length}</div><div class="metric-label">Update Gaps</div></article>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Critical and High Side-by-Side</h2>
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Critical</th>
+            <th>High</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Extensions (risk level)</td>
+            <td class="critical">${critical}</td>
+            <td class="high">${high}</td>
+          </tr>
+          <tr>
+            <td>Findings (severity)</td>
+            <td class="critical">${findingSeverityCounts.critical}</td>
+            <td class="high">${findingSeverityCounts.high}</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section class="split">
+      <article class="panel">
+        <h2 class="panel-title">CVE Severity Breakdown</h2>
+        <table class="registry-table">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Count</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${cveSeverityRows}
+          </tbody>
+        </table>
+      </article>
+      <article class="panel">
+        <h2 class="panel-title">Over-Privileged Severity Breakdown</h2>
+        <table class="registry-table">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Count</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${overPrivilegedSeverityRows}
+          </tbody>
+        </table>
+      </article>
     </section>
 
     <section class="panel">
@@ -644,6 +1092,16 @@ export class ReportGeneratorService {
         </ul>
       </article>
     </section>
+
+    <section class="panel">
+      <h2 class="panel-title">CVE Register (Source + Explanation)</h2>
+      ${cveRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Over-Privileged Findings</h2>
+      ${overPrivilegedRegistryMarkup}
+    </section>
   </main>
 </body>
 </html>`;
@@ -654,14 +1112,18 @@ export class ReportGeneratorService {
    */
   public generateExtensionReportMarkdown(scanResult: ScanResult): string {
     const extension = scanResult.extensionInfo;
-    const typeCounts = countFindingsByType(scanResult.findings);
-    const severityCounts = {
-      critical: scanResult.findings.filter(f => f.severity === 'critical').length,
-      high: scanResult.findings.filter(f => f.severity === 'high').length,
-      medium: scanResult.findings.filter(f => f.severity === 'medium').length,
-      low: scanResult.findings.filter(f => f.severity === 'low').length,
-      info: scanResult.findings.filter(f => f.severity === 'info').length
-    };
+    const extensionFindings = scanResult.findings;
+    const detailedTypeFilter = this.getDetailedFindingTypeFilter();
+    const detailedFindings = this.filterFindingsByDetailedType(extensionFindings, detailedTypeFilter);
+    const typeCounts = countFindingsByType(extensionFindings);
+    const cveRows = this.collectCveRows(extensionFindings);
+    const overPrivilegedRows = this.collectOverPrivilegedRows(extensionFindings);
+    const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
+    const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
+    const severityCounts = this.getSeverityCounts(extensionFindings);
+    const cveSeverityCounts = this.getSeverityCountsFromRows(cveRows);
+    const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
+    const typeSeverityCounts = this.getSeverityCountsByFindingType(extensionFindings);
 
     let md = `# Extension Security Breakdown: ${extension.displayName}\n\n`;
     md += `**Generated:** ${new Date().toLocaleString()}\n`;
@@ -669,52 +1131,149 @@ export class ReportGeneratorService {
     md += `**Publisher:** ${extension.publisher}\n`;
     md += `**Version:** ${extension.version}\n`;
     md += `**Risk Score:** ${scanResult.riskScore}/100\n`;
-    md += `**Risk Level:** ${scanResult.riskLevel.toUpperCase()}\n\n`;
+    md += `**Risk Level:** ${scanResult.riskLevel.toUpperCase()}\n`;
+    md += `**Scope:** This report includes findings for this extension only (${extension.id}).\n`;
+    md += `**Detailed Findings Filter:** ${this.formatDetailedFindingTypeFilter(detailedTypeFilter)}\n\n`;
 
-    md += '## Findings Snapshot\n\n';
-    md += `- Total Findings: ${scanResult.findings.length}\n`;
-    md += `- Critical: ${severityCounts.critical}\n`;
-    md += `- High: ${severityCounts.high}\n`;
-    md += `- Medium: ${severityCounts.medium}\n`;
-    md += `- Low: ${severityCounts.low}\n`;
-    md += `- Info: ${severityCounts.info}\n\n`;
+    md += '## All Findings Severity Breakdown\n\n';
+    md += '| Severity | Count |\n';
+    md += '|---|---:|\n';
+    md += `| ${this.markdownSeverityLabel('critical')} | ${severityCounts.critical} |\n`;
+    md += `| ${this.markdownSeverityLabel('high')} | ${severityCounts.high} |\n`;
+    md += `| ${this.markdownSeverityLabel('medium')} | ${severityCounts.medium} |\n`;
+    md += `| ${this.markdownSeverityLabel('low')} | ${severityCounts.low} |\n`;
+    md += `| ${this.markdownSeverityLabel('info')} | ${severityCounts.info} |\n\n`;
+
+    md += '## Finding Type and Severity Mapping\n\n';
+    md += '| Type | Critical | High | Medium | Low | Info | Total |\n';
+    md += '|---|---:|---:|---:|---:|---:|---:|\n';
+    md += `| CVE | ${typeSeverityCounts.cve.critical} | ${typeSeverityCounts.cve.high} | ${typeSeverityCounts.cve.medium} | ${typeSeverityCounts.cve.low} | ${typeSeverityCounts.cve.info} | ${this.getSeverityTotal(typeSeverityCounts.cve)} |\n`;
+    md += `| Non-CVE Vulnerability | ${typeSeverityCounts.vulnerability.critical} | ${typeSeverityCounts.vulnerability.high} | ${typeSeverityCounts.vulnerability.medium} | ${typeSeverityCounts.vulnerability.low} | ${typeSeverityCounts.vulnerability.info} | ${this.getSeverityTotal(typeSeverityCounts.vulnerability)} |\n`;
+    md += `| Over-Privileged | ${typeSeverityCounts.overPrivileged.critical} | ${typeSeverityCounts.overPrivileged.high} | ${typeSeverityCounts.overPrivileged.medium} | ${typeSeverityCounts.overPrivileged.low} | ${typeSeverityCounts.overPrivileged.info} | ${this.getSeverityTotal(typeSeverityCounts.overPrivileged)} |\n`;
+    md += `| Reputation | ${typeSeverityCounts.reputation.critical} | ${typeSeverityCounts.reputation.high} | ${typeSeverityCounts.reputation.medium} | ${typeSeverityCounts.reputation.low} | ${typeSeverityCounts.reputation.info} | ${this.getSeverityTotal(typeSeverityCounts.reputation)} |\n`;
+    md += `| Behavioral | ${typeSeverityCounts.behavioral.critical} | ${typeSeverityCounts.behavioral.high} | ${typeSeverityCounts.behavioral.medium} | ${typeSeverityCounts.behavioral.low} | ${typeSeverityCounts.behavioral.info} | ${this.getSeverityTotal(typeSeverityCounts.behavioral)} |\n\n`;
+
+    md += '## CVE Severity Breakdown (CVE Findings Only)\n\n';
+    md += '| Severity | Count |\n';
+    md += '|---|---:|\n';
+    md += `| ${this.markdownSeverityLabel('critical')} | ${cveSeverityCounts.critical} |\n`;
+    md += `| ${this.markdownSeverityLabel('high')} | ${cveSeverityCounts.high} |\n`;
+    md += `| ${this.markdownSeverityLabel('medium')} | ${cveSeverityCounts.medium} |\n`;
+    md += `| ${this.markdownSeverityLabel('low')} | ${cveSeverityCounts.low} |\n`;
+    md += `| ${this.markdownSeverityLabel('info')} | ${cveSeverityCounts.info} |\n\n`;
+
+    md += '## Over-Privileged Severity Breakdown (Over-Privileged Findings Only)\n\n';
+    md += '| Severity | Count |\n';
+    md += '|---|---:|\n';
+    md += `| ${this.markdownSeverityLabel('critical')} | ${overPrivilegedSeverityCounts.critical} |\n`;
+    md += `| ${this.markdownSeverityLabel('high')} | ${overPrivilegedSeverityCounts.high} |\n`;
+    md += `| ${this.markdownSeverityLabel('medium')} | ${overPrivilegedSeverityCounts.medium} |\n`;
+    md += `| ${this.markdownSeverityLabel('low')} | ${overPrivilegedSeverityCounts.low} |\n`;
+    md += `| ${this.markdownSeverityLabel('info')} | ${overPrivilegedSeverityCounts.info} |\n\n`;
 
     md += '## Finding Types\n\n';
-    md += `- CVE: ${typeCounts.cve}\n`;
-    md += `- Vulnerability Exposure (CVE + Vulnerability): ${getVulnerabilityExposureCount(typeCounts)}\n`;
-    md += `- Non-CVE Vulnerability: ${typeCounts.vulnerability}\n`;
-    md += `- Over-Privileged: ${typeCounts.overPrivileged}\n`;
-    md += `- Reputation: ${typeCounts.reputation}\n`;
-    md += `- Behavioral: ${typeCounts.behavioral}\n\n`;
+    md += '| Type | Count |\n';
+    md += '|---|---:|\n';
+    md += `| CVE | ${typeCounts.cve} |\n`;
+    md += `| Non-CVE Vulnerability | ${typeCounts.vulnerability} |\n`;
+    md += `| Over-Privileged | ${typeCounts.overPrivileged} |\n`;
+    md += `| Reputation | ${typeCounts.reputation} |\n`;
+    md += `| Behavioral | ${typeCounts.behavioral} |\n\n`;
 
     if (scanResult.riskBreakdown) {
+      const contributionRows = [
+        { label: 'CVE', value: scanResult.riskBreakdown.typeContributions.cve },
+        { label: 'Vulnerability', value: scanResult.riskBreakdown.typeContributions.vulnerability },
+        { label: 'Over-Privileged', value: scanResult.riskBreakdown.typeContributions.overPrivileged },
+        { label: 'Behavioral', value: scanResult.riskBreakdown.typeContributions.behavioral },
+        { label: 'Reputation', value: scanResult.riskBreakdown.typeContributions.reputation }
+      ].sort((a, b) => b.value - a.value);
+
       md += '## Risk Score Breakdown\n\n';
-      md += `- Weighted finding subtotal: ${scanResult.riskBreakdown.weightedFindingScore}\n`;
-      md += `- CVE weighted contribution: ${scanResult.riskBreakdown.typeContributions.cve}\n`;
-      md += `- Vulnerability weighted contribution: ${scanResult.riskBreakdown.typeContributions.vulnerability}\n`;
-      md += `- Over-privileged weighted contribution: ${scanResult.riskBreakdown.typeContributions.overPrivileged}\n`;
-      md += `- Behavioral weighted contribution: ${scanResult.riskBreakdown.typeContributions.behavioral}\n`;
-      md += `- Reputation weighted contribution: ${scanResult.riskBreakdown.typeContributions.reputation}\n`;
-      md += `- Characteristics multiplier: x${scanResult.riskBreakdown.characteristicsMultiplier}\n`;
-      md += `- Category bonus: +${scanResult.riskBreakdown.categoryBonus}\n`;
-      md += `- Pre-normalization score: ${scanResult.riskBreakdown.preNormalizationScore}\n`;
-      md += `- Final score (0-100): ${scanResult.riskBreakdown.finalScore}\n\n`;
+      md += `**Final Score:** ${scanResult.riskBreakdown.finalScore}/100 (${scanResult.riskLevel.toUpperCase()})\n\n`;
+
+      md += '### Top Score Drivers\n\n';
+      const positiveDrivers = contributionRows.filter(row => row.value > 0);
+      if (positiveDrivers.length === 0) {
+        md += '- No positive type contributions were recorded in this scan result.\n\n';
+      } else {
+        for (const row of positiveDrivers.slice(0, 3)) {
+          md += `- ${row.label}: ${row.value}\n`;
+        }
+        md += '\n';
+      }
+
+      md += '### Score Inputs\n\n';
+      md += '| Input | Value |\n';
+      md += '|---|---:|\n';
+      md += `| Weighted finding subtotal | ${scanResult.riskBreakdown.weightedFindingScore} |\n`;
+      md += `| CVE weighted contribution | ${scanResult.riskBreakdown.typeContributions.cve} |\n`;
+      md += `| Vulnerability weighted contribution | ${scanResult.riskBreakdown.typeContributions.vulnerability} |\n`;
+      md += `| Over-Privileged weighted contribution | ${scanResult.riskBreakdown.typeContributions.overPrivileged} |\n`;
+      md += `| Behavioral weighted contribution | ${scanResult.riskBreakdown.typeContributions.behavioral} |\n`;
+      md += `| Reputation weighted contribution | ${scanResult.riskBreakdown.typeContributions.reputation} |\n`;
+      md += `| Characteristics multiplier | x${scanResult.riskBreakdown.characteristicsMultiplier} |\n`;
+      md += `| Category bonus | +${scanResult.riskBreakdown.categoryBonus} |\n`;
+      md += `| Pre-normalization score | ${scanResult.riskBreakdown.preNormalizationScore} |\n`;
+      md += `| Final score | ${scanResult.riskBreakdown.finalScore} |\n\n`;
+
+      md += `**Cross-check with findings:** Critical ${severityCounts.critical}, High ${severityCounts.high}, Medium ${severityCounts.medium}, Low ${severityCounts.low}, Info ${severityCounts.info}.\n\n`;
+      md += '- If CVE and Over-Privileged tables are zero, score can still be driven by Behavioral, Reputation, or Vulnerability findings, plus multiplier and category bonus.\n\n';
+    }
+
+    md += '## CVE Register (Source: OSV or NVD)\n\n';
+    if (!detailedTypeFilter.has(FindingType.CVE)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.CVE);
+    } else if (cveRowsDetailed.length === 0) {
+      md += '- No CVE findings were detected for this extension.\n\n';
+    } else {
+      md += '| CVE | Source | Type | Severity | Explanation | Advisory |\n';
+      md += '|---|---|---|---|---|---|\n';
+      for (const row of cveRowsDetailed) {
+        const dualSource = row.nvdCorroborated;
+        const sourceLabel = this.cveSourceLabel(row.source, dualSource);
+        const advisoryLinks = this.cveAdvisoryMarkdown(row.cveId, row.source, dualSource);
+        md += `| ${this.markdownCell(row.cveId)} | ${this.markdownCell(sourceLabel)} | ${this.markdownCell(this.findingTypeLabel(FindingType.CVE))} | ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.description)} | ${advisoryLinks} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Over-Privileged Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.OVER_PRIVILEGED)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.OVER_PRIVILEGED);
+    } else if (overPrivilegedRowsDetailed.length === 0) {
+      md += '- No over-privileged findings were detected for this extension.\n\n';
+    } else {
+      md += '| Severity | Type | Finding | Explanation | Recommendation |\n';
+      md += '|---|---|---|---|---|\n';
+      for (const row of overPrivilegedRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(this.findingTypeLabel(FindingType.OVER_PRIVILEGED))} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} | ${this.markdownCell(row.recommendation)} |\n`;
+      }
+      md += '\n';
     }
 
     md += '## Detailed Findings\n\n';
-    if (scanResult.findings.length === 0) {
+    if (extensionFindings.length === 0) {
       md += '- No findings detected for this extension.\n';
       return md;
     }
 
-    for (const finding of scanResult.findings) {
+    if (detailedFindings.length === 0) {
+      md += `- No findings match the active detailed filter (${this.formatDetailedFindingTypeFilter(detailedTypeFilter)}).\n`;
+      return md;
+    }
+
+    for (const finding of detailedFindings) {
       md += `### ${finding.title}\n`;
+      md += `- Type: ${this.findingTypeLabel(resolveFindingType(finding))}\n`;
       md += `- Severity: ${finding.severity}\n`;
       md += `- Category: ${finding.category}\n`;
       if (finding.cveId) {
         md += `- CVE: ${finding.cveId}\n`;
+        const source = this.getCveSource(finding);
+        md += `- Source: ${source}${source === 'OSV' && this.isNvdCorroborated(finding) ? ' (NVD corroborated)' : ''}\n`;
       }
-      md += `- Description: ${finding.description}\n`;
+      md += `- Explanation: ${finding.description}\n`;
       md += `- Evidence: ${finding.evidence}\n`;
       md += `- Recommendation: ${finding.recommendation}\n`;
       md += `- Confidence: ${(finding.confidence * 100).toFixed(0)}%\n`;
@@ -736,21 +1295,28 @@ export class ReportGeneratorService {
    */
   public async exportExtensionReportToHTML(scanResult: ScanResult): Promise<string> {
     const extension = scanResult.extensionInfo;
-    const typeCounts = countFindingsByType(scanResult.findings);
-    const severityCounts = {
-      critical: scanResult.findings.filter(f => f.severity === 'critical').length,
-      high: scanResult.findings.filter(f => f.severity === 'high').length,
-      medium: scanResult.findings.filter(f => f.severity === 'medium').length,
-      low: scanResult.findings.filter(f => f.severity === 'low').length,
-      info: scanResult.findings.filter(f => f.severity === 'info').length
-    };
+    const extensionFindings = scanResult.findings;
+    const detailedTypeFilter = this.getDetailedFindingTypeFilter();
+    const detailedFindings = this.filterFindingsByDetailedType(extensionFindings, detailedTypeFilter);
+    const typeCounts = countFindingsByType(extensionFindings);
+    const cveRows = this.collectCveRows(extensionFindings);
+    const overPrivilegedRows = this.collectOverPrivilegedRows(extensionFindings);
+    const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
+    const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
+    const severityCounts = this.getSeverityCounts(extensionFindings);
+    const cveSeverityCounts = this.getSeverityCountsFromRows(cveRows);
+    const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
+    const typeSeverityCounts = this.getSeverityCountsByFindingType(extensionFindings);
 
-    const findingMarkup = scanResult.findings.length > 0
-      ? scanResult.findings.map((finding, index) => {
+    const findingMarkup = detailedFindings.length > 0
+      ? detailedFindings.map((finding, index) => {
         const severityClass = this.toSeverityClass(finding.severity);
         const locationLabel = finding.location
           ? `${finding.location.file}${finding.location.line ? `:${finding.location.line}` : ''}`
           : 'N/A';
+        const cveSourceTag = finding.cveId
+          ? `<span class="tag">${this.escapeHtml(this.getCveSource(finding))}${this.getCveSource(finding) === 'OSV' && this.isNvdCorroborated(finding) ? ' + NVD' : ''}</span>`
+          : '';
 
         return `
         <article class="finding-card">
@@ -759,10 +1325,12 @@ export class ReportGeneratorService {
             <h3>${this.escapeHtml(finding.title)}</h3>
             <div class="finding-tags">
               <span class="tag ${severityClass}">${this.escapeHtml(finding.severity.toUpperCase())}</span>
+              <span class="tag">${this.escapeHtml(this.findingTypeLabel(resolveFindingType(finding)))}</span>
               <span class="tag">${this.escapeHtml(finding.category)}</span>
               ${finding.cveId ? `<span class="tag">${this.escapeHtml(finding.cveId)}</span>` : ''}
+              ${cveSourceTag}
             </div>
-            <p>${this.escapeHtml(finding.description)}</p>
+            <p><strong>Explanation:</strong> ${this.escapeHtml(finding.description)}</p>
             <p><strong>Evidence:</strong> ${this.escapeHtml(finding.evidence)}</p>
             <p><strong>Recommendation:</strong> ${this.escapeHtml(finding.recommendation)}</p>
             <p><strong>Location:</strong> ${this.escapeHtml(locationLabel)}</p>
@@ -770,23 +1338,189 @@ export class ReportGeneratorService {
           </div>
         </article>`;
       }).join('')
-      : '<div class="empty-state">No findings were detected for this extension.</div>';
+      : `<div class="empty-state">No findings match the active detailed filter (${this.escapeHtml(this.formatDetailedFindingTypeFilter(detailedTypeFilter))}).</div>`;
 
     const scoreBreakdownMarkup = scanResult.riskBreakdown
-      ? `
-      <ul>
-        <li><strong>Weighted finding subtotal:</strong> ${scanResult.riskBreakdown.weightedFindingScore}</li>
-        <li><strong>CVE weighted:</strong> ${scanResult.riskBreakdown.typeContributions.cve}</li>
-        <li><strong>Vulnerability weighted:</strong> ${scanResult.riskBreakdown.typeContributions.vulnerability}</li>
-        <li><strong>Over-privileged weighted:</strong> ${scanResult.riskBreakdown.typeContributions.overPrivileged}</li>
-        <li><strong>Behavior weighted:</strong> ${scanResult.riskBreakdown.typeContributions.behavioral}</li>
-        <li><strong>Reputation weighted:</strong> ${scanResult.riskBreakdown.typeContributions.reputation}</li>
-        <li><strong>Characteristics multiplier:</strong> x${scanResult.riskBreakdown.characteristicsMultiplier}</li>
-        <li><strong>Category bonus:</strong> +${scanResult.riskBreakdown.categoryBonus}</li>
-        <li><strong>Pre-normalization score:</strong> ${scanResult.riskBreakdown.preNormalizationScore}</li>
-        <li><strong>Final score:</strong> ${scanResult.riskBreakdown.finalScore}</li>
-      </ul>`
+      ? (() => {
+        const contributionRows = [
+          { label: 'CVE', value: scanResult.riskBreakdown.typeContributions.cve },
+          { label: 'Vulnerability', value: scanResult.riskBreakdown.typeContributions.vulnerability },
+          { label: 'Over-Privileged', value: scanResult.riskBreakdown.typeContributions.overPrivileged },
+          { label: 'Behavioral', value: scanResult.riskBreakdown.typeContributions.behavioral },
+          { label: 'Reputation', value: scanResult.riskBreakdown.typeContributions.reputation }
+        ].sort((a, b) => b.value - a.value);
+
+        const topDriversMarkup = contributionRows.filter(row => row.value > 0).length > 0
+          ? `<ul>${contributionRows
+            .filter(row => row.value > 0)
+            .slice(0, 3)
+            .map(row => `<li><strong>${this.escapeHtml(row.label)}:</strong> ${row.value}</li>`)
+            .join('')}</ul>`
+          : '<div class="empty-state">No positive weighted type contributions were recorded in this scan result.</div>';
+
+        return `
+      <p class="context-note"><strong>Final score:</strong> ${scanResult.riskBreakdown.finalScore}/100 (${this.escapeHtml(scanResult.riskLevel.toUpperCase())})</p>
+      <p class="context-note"><strong>Top score drivers:</strong></p>
+      ${topDriversMarkup}
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Input</th>
+            <th>Value</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Weighted finding subtotal</td><td>${scanResult.riskBreakdown.weightedFindingScore}</td></tr>
+          <tr><td>CVE weighted contribution</td><td>${scanResult.riskBreakdown.typeContributions.cve}</td></tr>
+          <tr><td>Vulnerability weighted contribution</td><td>${scanResult.riskBreakdown.typeContributions.vulnerability}</td></tr>
+          <tr><td>Over-Privileged weighted contribution</td><td>${scanResult.riskBreakdown.typeContributions.overPrivileged}</td></tr>
+          <tr><td>Behavioral weighted contribution</td><td>${scanResult.riskBreakdown.typeContributions.behavioral}</td></tr>
+          <tr><td>Reputation weighted contribution</td><td>${scanResult.riskBreakdown.typeContributions.reputation}</td></tr>
+          <tr><td>Characteristics multiplier</td><td>x${scanResult.riskBreakdown.characteristicsMultiplier}</td></tr>
+          <tr><td>Category bonus</td><td>+${scanResult.riskBreakdown.categoryBonus}</td></tr>
+          <tr><td>Pre-normalization score</td><td>${scanResult.riskBreakdown.preNormalizationScore}</td></tr>
+          <tr><td>Final score</td><td>${scanResult.riskBreakdown.finalScore}</td></tr>
+        </tbody>
+      </table>
+      <p class="context-note">Cross-check: critical ${severityCounts.critical}, high ${severityCounts.high}, medium ${severityCounts.medium}, low ${severityCounts.low}, info ${severityCounts.info}.</p>
+      <p class="context-note">If CVE and Over-Privileged tables are zero, score can still be driven by Behavioral, Reputation, or Vulnerability findings, plus multiplier and category bonus.</p>`;
+      })()
       : '<div class="empty-state">Risk breakdown is not available for this result.</div>';
+
+    const allFindingsSeveritySummaryMarkup = `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Count</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>${this.severityBadgeHtml('critical')}</td><td>${severityCounts.critical}</td></tr>
+          <tr><td>${this.severityBadgeHtml('high')}</td><td>${severityCounts.high}</td></tr>
+          <tr><td>${this.severityBadgeHtml('medium')}</td><td>${severityCounts.medium}</td></tr>
+          <tr><td>${this.severityBadgeHtml('low')}</td><td>${severityCounts.low}</td></tr>
+          <tr><td>${this.severityBadgeHtml('info')}</td><td>${severityCounts.info}</td></tr>
+        </tbody>
+      </table>`;
+
+    const findingTypeSeverityMappingMarkup = `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Type</th>
+            <th>Critical</th>
+            <th>High</th>
+            <th>Medium</th>
+            <th>Low</th>
+            <th>Info</th>
+            <th>Total</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>CVE</td><td>${typeSeverityCounts.cve.critical}</td><td>${typeSeverityCounts.cve.high}</td><td>${typeSeverityCounts.cve.medium}</td><td>${typeSeverityCounts.cve.low}</td><td>${typeSeverityCounts.cve.info}</td><td>${this.getSeverityTotal(typeSeverityCounts.cve)}</td></tr>
+          <tr><td>Non-CVE Vulnerability</td><td>${typeSeverityCounts.vulnerability.critical}</td><td>${typeSeverityCounts.vulnerability.high}</td><td>${typeSeverityCounts.vulnerability.medium}</td><td>${typeSeverityCounts.vulnerability.low}</td><td>${typeSeverityCounts.vulnerability.info}</td><td>${this.getSeverityTotal(typeSeverityCounts.vulnerability)}</td></tr>
+          <tr><td>Over-Privileged</td><td>${typeSeverityCounts.overPrivileged.critical}</td><td>${typeSeverityCounts.overPrivileged.high}</td><td>${typeSeverityCounts.overPrivileged.medium}</td><td>${typeSeverityCounts.overPrivileged.low}</td><td>${typeSeverityCounts.overPrivileged.info}</td><td>${this.getSeverityTotal(typeSeverityCounts.overPrivileged)}</td></tr>
+          <tr><td>Reputation</td><td>${typeSeverityCounts.reputation.critical}</td><td>${typeSeverityCounts.reputation.high}</td><td>${typeSeverityCounts.reputation.medium}</td><td>${typeSeverityCounts.reputation.low}</td><td>${typeSeverityCounts.reputation.info}</td><td>${this.getSeverityTotal(typeSeverityCounts.reputation)}</td></tr>
+          <tr><td>Behavioral</td><td>${typeSeverityCounts.behavioral.critical}</td><td>${typeSeverityCounts.behavioral.high}</td><td>${typeSeverityCounts.behavioral.medium}</td><td>${typeSeverityCounts.behavioral.low}</td><td>${typeSeverityCounts.behavioral.info}</td><td>${this.getSeverityTotal(typeSeverityCounts.behavioral)}</td></tr>
+        </tbody>
+      </table>`;
+
+    const cveSeveritySummaryMarkup = `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Count</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>${this.severityBadgeHtml('critical')}</td><td>${cveSeverityCounts.critical}</td></tr>
+          <tr><td>${this.severityBadgeHtml('high')}</td><td>${cveSeverityCounts.high}</td></tr>
+          <tr><td>${this.severityBadgeHtml('medium')}</td><td>${cveSeverityCounts.medium}</td></tr>
+          <tr><td>${this.severityBadgeHtml('low')}</td><td>${cveSeverityCounts.low}</td></tr>
+          <tr><td>${this.severityBadgeHtml('info')}</td><td>${cveSeverityCounts.info}</td></tr>
+        </tbody>
+      </table>`;
+
+    const overPrivilegedSeveritySummaryMarkup = `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Count</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>${this.severityBadgeHtml('critical')}</td><td>${overPrivilegedSeverityCounts.critical}</td></tr>
+          <tr><td>${this.severityBadgeHtml('high')}</td><td>${overPrivilegedSeverityCounts.high}</td></tr>
+          <tr><td>${this.severityBadgeHtml('medium')}</td><td>${overPrivilegedSeverityCounts.medium}</td></tr>
+          <tr><td>${this.severityBadgeHtml('low')}</td><td>${overPrivilegedSeverityCounts.low}</td></tr>
+          <tr><td>${this.severityBadgeHtml('info')}</td><td>${overPrivilegedSeverityCounts.info}</td></tr>
+        </tbody>
+      </table>`;
+
+    const cveRegistryMarkup = !detailedTypeFilter.has(FindingType.CVE)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.CVE)
+      : cveRowsDetailed.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>CVE</th>
+            <th>Source</th>
+            <th>Type</th>
+            <th>Severity</th>
+            <th>Explanation</th>
+            <th>Advisory</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${cveRowsDetailed.map(row => {
+            const dualSource = row.nvdCorroborated;
+            const sourceLabel = this.cveSourceLabel(row.source, dualSource);
+            const advisoryLinks = this.cveAdvisoryHtml(row.cveId, row.source, dualSource);
+
+            return `
+            <tr>
+              <td>${this.escapeHtml(row.cveId)}</td>
+              <td>${this.escapeHtml(sourceLabel)}</td>
+              <td>${this.escapeHtml(this.findingTypeLabel(FindingType.CVE))}</td>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${advisoryLinks}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No CVE findings were detected for this extension.</div>';
+
+    const overPrivilegedRegistryMarkup = !detailedTypeFilter.has(FindingType.OVER_PRIVILEGED)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.OVER_PRIVILEGED)
+      : overPrivilegedRowsDetailed.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Type</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${overPrivilegedRowsDetailed.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(this.findingTypeLabel(FindingType.OVER_PRIVILEGED))}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${this.escapeHtml(row.recommendation)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No over-privileged findings were detected for this extension.</div>';
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -999,6 +1733,66 @@ export class ReportGeneratorService {
       background: #f7fbff;
     }
 
+    .registry-table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .registry-table th,
+    .registry-table td {
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      padding: 9px;
+      vertical-align: top;
+      font-size: 12px;
+      color: var(--ink-700);
+    }
+
+    .registry-table th {
+      background: #edf4fb;
+      color: var(--ink-500);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      font-weight: 700;
+    }
+
+    .severity-badge {
+      display: inline-block;
+      border-radius: 999px;
+      border: 1px solid currentColor;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+
+    .severity-critical { color: var(--critical); }
+    .severity-high { color: var(--high); }
+    .severity-medium { color: var(--medium); }
+    .severity-low { color: var(--low); }
+    .severity-info { color: #507089; }
+
+    .context-note {
+      margin: 6px 0 10px;
+      color: var(--ink-500);
+      font-size: 12px;
+    }
+
+    .scope-note {
+      margin: 8px 0 0;
+      color: var(--ink-500);
+      font-size: 12px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
     @media (max-width: 880px) {
       .metrics { grid-template-columns: repeat(3, minmax(110px, 1fr)); }
     }
@@ -1019,19 +1813,56 @@ export class ReportGeneratorService {
         <span class="chip">Publisher: ${this.escapeHtml(extension.publisher)}</span>
         <span class="chip">Version: ${this.escapeHtml(extension.version)}</span>
         <span class="chip">Risk: ${scanResult.riskLevel.toUpperCase()} (${scanResult.riskScore}/100)</span>
+        <span class="chip">Detailed filter: ${this.escapeHtml(this.formatDetailedFindingTypeFilter(detailedTypeFilter))}</span>
+      </div>
+      <p class="scope-note">Scope: This report includes findings for this extension only (${this.escapeHtml(extension.id)}).</p>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Findings Summary (This Extension Only)</h2>
+      <div class="metrics">
+        <article class="metric"><div class="metric-value">${extensionFindings.length}</div><div class="metric-label">Total</div></article>
+        <article class="metric"><div class="metric-value severity-critical">${severityCounts.critical}</div><div class="metric-label">Critical</div></article>
+        <article class="metric"><div class="metric-value severity-high">${severityCounts.high}</div><div class="metric-label">High</div></article>
+        <article class="metric"><div class="metric-value severity-medium">${severityCounts.medium}</div><div class="metric-label">Medium</div></article>
+        <article class="metric"><div class="metric-value">${typeCounts.cve}</div><div class="metric-label">CVE</div></article>
+        <article class="metric"><div class="metric-value">${typeCounts.vulnerability}</div><div class="metric-label">Non-CVE Vuln</div></article>
+        <article class="metric"><div class="metric-value">${typeCounts.overPrivileged}</div><div class="metric-label">Over-Privileged</div></article>
+        <article class="metric"><div class="metric-value">${typeCounts.behavioral}</div><div class="metric-label">Behavioral</div></article>
+        <article class="metric"><div class="metric-value">${typeCounts.reputation}</div><div class="metric-label">Reputation</div></article>
       </div>
     </section>
 
     <section class="panel">
-      <h2 class="panel-title">Findings Summary</h2>
-      <div class="metrics">
-        <article class="metric"><div class="metric-value">${scanResult.findings.length}</div><div class="metric-label">Total</div></article>
-        <article class="metric"><div class="metric-value">${severityCounts.critical}</div><div class="metric-label">Critical</div></article>
-        <article class="metric"><div class="metric-value">${severityCounts.high}</div><div class="metric-label">High</div></article>
-        <article class="metric"><div class="metric-value">${typeCounts.cve}</div><div class="metric-label">CVE</div></article>
-        <article class="metric"><div class="metric-value">${getVulnerabilityExposureCount(typeCounts)}</div><div class="metric-label">Vuln Exposure</div></article>
-        <article class="metric"><div class="metric-value">${typeCounts.overPrivileged}</div><div class="metric-label">Over-Privileged</div></article>
-      </div>
+      <h2 class="panel-title">All Findings Severity Breakdown (This Extension Only)</h2>
+      ${allFindingsSeveritySummaryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Finding Type and Severity Mapping (This Extension Only)</h2>
+      ${findingTypeSeverityMappingMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">CVE Severity Breakdown (CVE Findings Only)</h2>
+      <p class="context-note">This table only counts CVE findings.</p>
+      ${cveSeveritySummaryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Over-Privileged Severity Breakdown (Over-Privileged Findings Only)</h2>
+      <p class="context-note">This table only counts over-privileged findings.</p>
+      ${overPrivilegedSeveritySummaryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">CVE Register (Source + Explanation)</h2>
+      ${cveRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Over-Privileged Findings</h2>
+      ${overPrivilegedRegistryMarkup}
     </section>
 
     <section class="panel">
@@ -1058,6 +1889,16 @@ export class ReportGeneratorService {
     const lowCount = report.riskDistribution.get(RiskLevel.LOW) || 0;
     const safeCount = report.riskDistribution.get(RiskLevel.SAFE) || 0;
     const findingCounts = countFindingsByType(report.findings);
+    const findingSeverityCounts = this.getSeverityCounts(report.findings);
+    const cveRows = this.collectReportCveRows(report);
+    const overPrivilegedRows = this.collectReportOverPrivilegedRows(report);
+    const detailedTypeFilter = this.getDetailedFindingTypeFilter();
+    const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
+    const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
+    const cveSeverityCounts = this.getSeverityCountsFromRows(cveRows);
+    const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
+    const cveByExtension = this.summarizeRowsByExtension(cveRows);
+    const overPrivilegedByExtension = this.summarizeRowsByExtension(overPrivilegedRows);
 
     const trendMarkup = report.trend?.hasBaseline
       ? `
@@ -1114,6 +1955,142 @@ export class ReportGeneratorService {
     const recommendationMarkup = report.recommendations.length > 0
       ? report.recommendations.map(rec => `<li>${this.escapeHtml(rec)}</li>`).join('')
       : '<li>No recommendations were generated for this report.</li>';
+
+    const cveSeverityRows = [
+      { label: 'Critical', count: cveSeverityCounts.critical, cssClass: 'severity-critical' },
+      { label: 'High', count: cveSeverityCounts.high, cssClass: 'severity-high' },
+      { label: 'Medium', count: cveSeverityCounts.medium, cssClass: 'severity-medium' },
+      { label: 'Low', count: cveSeverityCounts.low, cssClass: 'severity-low' },
+      { label: 'Info', count: cveSeverityCounts.info, cssClass: 'severity-info' }
+    ].map(row => `
+      <tr>
+        <td><span class="severity-badge ${row.cssClass}">${this.escapeHtml(row.label.toUpperCase())}</span></td>
+        <td>${row.count}</td>
+      </tr>`).join('');
+
+    const overPrivilegedSeverityRows = [
+      { label: 'Critical', count: overPrivilegedSeverityCounts.critical, cssClass: 'severity-critical' },
+      { label: 'High', count: overPrivilegedSeverityCounts.high, cssClass: 'severity-high' },
+      { label: 'Medium', count: overPrivilegedSeverityCounts.medium, cssClass: 'severity-medium' },
+      { label: 'Low', count: overPrivilegedSeverityCounts.low, cssClass: 'severity-low' },
+      { label: 'Info', count: overPrivilegedSeverityCounts.info, cssClass: 'severity-info' }
+    ].map(row => `
+      <tr>
+        <td><span class="severity-badge ${row.cssClass}">${this.escapeHtml(row.label.toUpperCase())}</span></td>
+        <td>${row.count}</td>
+      </tr>`).join('');
+
+    const cveByExtensionMarkup = cveByExtension.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>CVE Findings</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${cveByExtension.map(row => `
+            <tr>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${row.count}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No CVE findings were mapped to scanned extensions.</div>';
+
+    const overPrivilegedByExtensionMarkup = overPrivilegedByExtension.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Over-Privileged Findings</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${overPrivilegedByExtension.map(row => `
+            <tr>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${row.count}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No over-privileged findings were mapped to scanned extensions.</div>';
+
+    const cveRegistryMarkup = !detailedTypeFilter.has(FindingType.CVE)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.CVE)
+      : cveRowsDetailed.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>CVE</th>
+            <th>Source</th>
+            <th>Type</th>
+            <th>Severity</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Explanation</th>
+            <th>Advisory</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${cveRowsDetailed.map(row => {
+            const dualSource = row.nvdCorroborated;
+            const sourceLabel = this.cveSourceLabel(row.source, dualSource);
+            const advisoryLinks = this.cveAdvisoryHtml(row.cveId, row.source, dualSource);
+
+            return `
+            <tr>
+              <td>${this.escapeHtml(row.cveId)}</td>
+              <td>${this.escapeHtml(sourceLabel)}</td>
+              <td>${this.escapeHtml(this.findingTypeLabel(FindingType.CVE))}</td>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${advisoryLinks}</td>
+            </tr>`;
+          }).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No CVE findings were detected in this report.</div>';
+
+    const overPrivilegedRegistryMarkup = !detailedTypeFilter.has(FindingType.OVER_PRIVILEGED)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.OVER_PRIVILEGED)
+      : overPrivilegedRowsDetailed.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Type</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${overPrivilegedRowsDetailed.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(this.findingTypeLabel(FindingType.OVER_PRIVILEGED))}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${this.escapeHtml(row.recommendation)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No over-privileged findings were detected in this report.</div>';
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -1500,6 +2477,52 @@ export class ReportGeneratorService {
       background: #f7fbff;
     }
 
+    .registry-table {
+      width: 100%;
+      border-collapse: collapse;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+      background: #ffffff;
+    }
+
+    .registry-table th,
+    .registry-table td {
+      text-align: left;
+      border-bottom: 1px solid var(--line);
+      padding: 9px;
+      vertical-align: top;
+      font-size: 12px;
+      color: var(--ink-700);
+    }
+
+    .registry-table th {
+      background: #edf4fb;
+      color: var(--ink-500);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      font-weight: 700;
+    }
+
+    .severity-badge {
+      display: inline-block;
+      border-radius: 999px;
+      border: 1px solid currentColor;
+      font-size: 10px;
+      letter-spacing: 0.06em;
+      font-weight: 700;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      white-space: nowrap;
+    }
+
+    .severity-critical { color: var(--critical); }
+    .severity-high { color: var(--high); }
+    .severity-medium { color: var(--medium); }
+    .severity-low { color: var(--low); }
+    .severity-info { color: #507089; }
+
     @keyframes rise {
       from {
         opacity: 0;
@@ -1565,16 +2588,42 @@ export class ReportGeneratorService {
         <span class="meta-chip">Generated: ${this.escapeHtml(report.generatedAt.toLocaleString())}</span>
         <span class="meta-chip">Scanned extensions: ${report.scannedExtensions}</span>
         <span class="meta-chip">Total findings: ${report.findings.length}</span>
+        <span class="meta-chip">Detailed filter: ${this.escapeHtml(this.formatDetailedFindingTypeFilter(detailedTypeFilter))}</span>
       </div>
     </section>
 
     <section class="panel stats">
       <article class="stat-card"><div class="stat-value">${report.totalExtensions}</div><div class="stat-label">Total Extensions</div></article>
       <article class="stat-card"><div class="stat-value">${report.scannedExtensions}</div><div class="stat-label">Scanned</div></article>
-      <article class="stat-card"><div class="stat-value critical">${criticalCount}</div><div class="stat-label">Critical</div></article>
-      <article class="stat-card"><div class="stat-value high">${highCount}</div><div class="stat-label">High</div></article>
-      <article class="stat-card"><div class="stat-value medium">${mediumCount}</div><div class="stat-label">Medium</div></article>
-      <article class="stat-card"><div class="stat-value">${report.findings.length}</div><div class="stat-label">Findings</div></article>
+      <article class="stat-card"><div class="stat-value critical">${criticalCount}</div><div class="stat-label">Critical Extensions</div></article>
+      <article class="stat-card"><div class="stat-value high">${highCount}</div><div class="stat-label">High Extensions</div></article>
+      <article class="stat-card"><div class="stat-value medium">${mediumCount}</div><div class="stat-label">Medium Extensions</div></article>
+      <article class="stat-card"><div class="stat-value">${report.findings.length}</div><div class="stat-label">Findings (All)</div></article>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Critical and High Side-by-Side</h2>
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Metric</th>
+            <th>Critical</th>
+            <th>High</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Extensions (risk level)</td>
+            <td class="critical">${criticalCount}</td>
+            <td class="high">${highCount}</td>
+          </tr>
+          <tr>
+            <td>Findings (severity)</td>
+            <td class="critical">${findingSeverityCounts.critical}</td>
+            <td class="high">${findingSeverityCounts.high}</td>
+          </tr>
+        </tbody>
+      </table>
     </section>
 
     <section class="panel">
@@ -1584,7 +2633,7 @@ export class ReportGeneratorService {
 
     <section class="split">
       <article class="panel">
-        <h2 class="panel-title">Risk Distribution</h2>
+        <h2 class="panel-title">Extension Risk Level Distribution</h2>
         <table>
           <thead>
             <tr>
@@ -1599,14 +2648,58 @@ export class ReportGeneratorService {
       </article>
 
       <article class="panel">
-        <h2 class="panel-title">Findings Mix</h2>
+        <h2 class="panel-title">Findings Mix and Severity</h2>
         <div class="finding-grid">
+          <div class="finding-card"><div class="finding-count critical">${findingSeverityCounts.critical}</div><div class="finding-label">Critical Findings</div></div>
+          <div class="finding-card"><div class="finding-count high">${findingSeverityCounts.high}</div><div class="finding-label">High Findings</div></div>
           <div class="finding-card"><div class="finding-count">${findingCounts.cve}</div><div class="finding-label">Known CVEs</div></div>
-          <div class="finding-card"><div class="finding-count">${getVulnerabilityExposureCount(findingCounts)}</div><div class="finding-label">Vulnerability Exposure</div></div>
+          <div class="finding-card"><div class="finding-count">${findingCounts.vulnerability}</div><div class="finding-label">Non-CVE Vulnerability</div></div>
           <div class="finding-card"><div class="finding-count">${findingCounts.overPrivileged}</div><div class="finding-label">Over-Privileged</div></div>
           <div class="finding-card"><div class="finding-count">${findingCounts.behavioral}</div><div class="finding-label">Behavioral</div></div>
           <div class="finding-card"><div class="finding-count">${findingCounts.reputation}</div><div class="finding-label">Reputation</div></div>
         </div>
+      </article>
+    </section>
+
+    <section class="split">
+      <article class="panel">
+        <h2 class="panel-title">CVE Severity Breakdown (Finding Count)</h2>
+        <table class="registry-table">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Count</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${cveSeverityRows}
+          </tbody>
+        </table>
+      </article>
+      <article class="panel">
+        <h2 class="panel-title">Over-Privileged Severity Breakdown (Finding Count)</h2>
+        <table class="registry-table">
+          <thead>
+            <tr>
+              <th>Severity</th>
+              <th>Count</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${overPrivilegedSeverityRows}
+          </tbody>
+        </table>
+      </article>
+    </section>
+
+    <section class="split">
+      <article class="panel">
+        <h2 class="panel-title">CVE Findings by Extension</h2>
+        ${cveByExtensionMarkup}
+      </article>
+      <article class="panel">
+        <h2 class="panel-title">Over-Privileged Findings by Extension</h2>
+        ${overPrivilegedByExtensionMarkup}
       </article>
     </section>
 
@@ -1615,6 +2708,16 @@ export class ReportGeneratorService {
       <div class="extension-list">
         ${topRiskMarkup}
       </div>
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">CVE Register (Source + Explanation)</h2>
+      ${cveRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Over-Privileged Findings</h2>
+      ${overPrivilegedRegistryMarkup}
     </section>
 
     <section class="panel recommendations">
@@ -1626,6 +2729,378 @@ export class ReportGeneratorService {
   </main>
 </body>
 </html>`;
+  }
+
+  private getSeverityCounts(findings: SecurityFinding[]): SeverityCounts {
+    const counts: SeverityCounts = {
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+      info: 0
+    };
+
+    for (const finding of findings) {
+      switch ((finding.severity || '').toLowerCase()) {
+        case 'critical':
+          counts.critical += 1;
+          break;
+        case 'high':
+          counts.high += 1;
+          break;
+        case 'medium':
+          counts.medium += 1;
+          break;
+        case 'low':
+          counts.low += 1;
+          break;
+        default:
+          counts.info += 1;
+          break;
+      }
+    }
+
+    return counts;
+  }
+
+  private getSeverityCountsByFindingType(findings: SecurityFinding[]): FindingTypeSeverityCounts {
+    return {
+      cve: this.getSeverityCounts(findings.filter(finding => resolveFindingType(finding) === FindingType.CVE)),
+      vulnerability: this.getSeverityCounts(findings.filter(finding => resolveFindingType(finding) === FindingType.VULNERABILITY)),
+      overPrivileged: this.getSeverityCounts(findings.filter(finding => resolveFindingType(finding) === FindingType.OVER_PRIVILEGED)),
+      reputation: this.getSeverityCounts(findings.filter(finding => resolveFindingType(finding) === FindingType.REPUTATION)),
+      behavioral: this.getSeverityCounts(findings.filter(finding => resolveFindingType(finding) === FindingType.BEHAVIORAL))
+    };
+  }
+
+  private getSeverityTotal(counts: SeverityCounts): number {
+    return counts.critical + counts.high + counts.medium + counts.low + counts.info;
+  }
+
+  private getDefaultDetailedFindingTypes(): FindingType[] {
+    return [
+      FindingType.CVE,
+      FindingType.VULNERABILITY,
+      FindingType.OVER_PRIVILEGED,
+      FindingType.REPUTATION,
+      FindingType.BEHAVIORAL
+    ];
+  }
+
+  private isFindingTypeValue(value: string): value is FindingType {
+    return this.getDefaultDetailedFindingTypes().includes(value as FindingType);
+  }
+
+  private getDetailedFindingTypeFilter(): Set<FindingType> {
+    const defaults = this.getDefaultDetailedFindingTypes();
+    const config = vscode.workspace.getConfiguration('securityAuditor');
+    const configured = config.get<string[]>('reportDetailedFindingTypes', defaults);
+    const selected = new Set<FindingType>();
+
+    for (const value of configured) {
+      if (this.isFindingTypeValue(value)) {
+        selected.add(value);
+      }
+    }
+
+    if (selected.size === 0) {
+      for (const type of defaults) {
+        selected.add(type);
+      }
+    }
+
+    return selected;
+  }
+
+  private formatDetailedFindingTypeFilter(filter: Set<FindingType>): string {
+    const orderedTypes = this.getDefaultDetailedFindingTypes().filter(type => filter.has(type));
+    return orderedTypes.map(type => this.findingTypeLabel(type)).join(', ');
+  }
+
+  private filterFindingsByDetailedType(findings: SecurityFinding[], filter: Set<FindingType>): SecurityFinding[] {
+    return findings.filter(finding => filter.has(resolveFindingType(finding)));
+  }
+
+  private filterCveRowsByDetailedType<T>(rows: T[], filter: Set<FindingType>): T[] {
+    return filter.has(FindingType.CVE) ? rows : [];
+  }
+
+  private filterOverPrivilegedRowsByDetailedType<T>(rows: T[], filter: Set<FindingType>): T[] {
+    return filter.has(FindingType.OVER_PRIVILEGED) ? rows : [];
+  }
+
+  private detailedTypeFilteredMarkdownMessage(type: FindingType): string {
+    return `- ${this.findingTypeLabel(type)} detailed findings are hidden by \`securityAuditor.reportDetailedFindingTypes\`.\n\n`;
+  }
+
+  private detailedTypeFilteredHtmlMessage(type: FindingType): string {
+    return `<div class="empty-state">${this.escapeHtml(`${this.findingTypeLabel(type)} detailed findings are hidden by securityAuditor.reportDetailedFindingTypes.`)}</div>`;
+  }
+
+  private getSeverityCountsFromRows(rows: Array<{ severity: string }>): SeverityCounts {
+    const counts: SeverityCounts = {
+      critical: 0,
+      high: 0,
+      medium: 0,
+      low: 0,
+      info: 0
+    };
+
+    for (const row of rows) {
+      switch ((row.severity || '').toLowerCase()) {
+        case 'critical':
+          counts.critical += 1;
+          break;
+        case 'high':
+          counts.high += 1;
+          break;
+        case 'medium':
+          counts.medium += 1;
+          break;
+        case 'low':
+          counts.low += 1;
+          break;
+        default:
+          counts.info += 1;
+          break;
+      }
+    }
+
+    return counts;
+  }
+
+  private collectReportCveRows(report: AuditReport): ExtensionCveDetailRow[] {
+    if (report.scanResults && report.scanResults.length > 0) {
+      return this.collectCveRowsFromScanResults(report.scanResults);
+    }
+
+    return this.collectCveRows(report.findings).map(row => ({
+      ...row,
+      extensionName: 'Unknown extension',
+      extensionId: 'unknown-extension'
+    }));
+  }
+
+  private collectReportOverPrivilegedRows(report: AuditReport): ExtensionOverPrivilegedDetailRow[] {
+    if (report.scanResults && report.scanResults.length > 0) {
+      return this.collectOverPrivilegedRowsFromScanResults(report.scanResults);
+    }
+
+    return this.collectOverPrivilegedRows(report.findings).map(row => ({
+      ...row,
+      extensionName: 'Unknown extension',
+      extensionId: 'unknown-extension'
+    }));
+  }
+
+  private summarizeRowsByExtension<T extends { extensionName: string; extensionId: string }>(rows: T[]): ExtensionFindingCountRow[] {
+    const counts = new Map<string, ExtensionFindingCountRow>();
+
+    for (const row of rows) {
+      const key = `${row.extensionId}||${row.extensionName}`;
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(key, {
+          extensionName: row.extensionName,
+          extensionId: row.extensionId,
+          count: 1
+        });
+      }
+    }
+
+    return Array.from(counts.values())
+      .sort((a, b) => {
+        if (b.count !== a.count) {
+          return b.count - a.count;
+        }
+
+        return a.extensionName.localeCompare(b.extensionName);
+      });
+  }
+
+  private collectCveRows(findings: SecurityFinding[]): CveDetailRow[] {
+    return findings
+      .filter(finding => finding.findingType === 'cve' || !!finding.cveId || this.extractCveId(finding) !== undefined)
+      .map(finding => {
+        const cveId = finding.cveId || this.extractCveId(finding) || 'CVE-UNKNOWN';
+        const source = this.getCveSource(finding);
+
+        return {
+          cveId,
+          source,
+          nvdCorroborated: this.isNvdCorroborated(finding),
+          severity: finding.severity,
+          title: finding.title,
+          description: finding.description,
+          evidence: finding.evidence,
+          recommendation: finding.recommendation
+        };
+      });
+  }
+
+  private collectOverPrivilegedRows(findings: SecurityFinding[]): OverPrivilegedDetailRow[] {
+    return findings
+      .filter(finding => {
+        if (finding.findingType === 'over-privileged') {
+          return true;
+        }
+
+        if (finding.category === FindingCategory.PERMISSIONS) {
+          return true;
+        }
+
+        // Fallback for legacy findings that may not include type/category metadata.
+        if (finding.findingType || finding.category) {
+          return false;
+        }
+
+        const text = `${finding.title} ${finding.description} ${finding.category}`.toLowerCase();
+        return text.includes('over-privileged');
+      })
+      .map(finding => ({
+        severity: finding.severity,
+        title: finding.title,
+        description: finding.description,
+        evidence: finding.evidence,
+        recommendation: finding.recommendation
+      }));
+  }
+
+  private collectCveRowsFromScanResults(scanResults: ScanResult[]): ExtensionCveDetailRow[] {
+    const rows: ExtensionCveDetailRow[] = [];
+
+    for (const result of scanResults) {
+      for (const row of this.collectCveRows(result.findings)) {
+        rows.push({
+          ...row,
+          extensionName: result.extensionInfo.displayName,
+          extensionId: result.extensionInfo.id
+        });
+      }
+    }
+
+    return rows;
+  }
+
+  private collectOverPrivilegedRowsFromScanResults(scanResults: ScanResult[]): ExtensionOverPrivilegedDetailRow[] {
+    const rows: ExtensionOverPrivilegedDetailRow[] = [];
+
+    for (const result of scanResults) {
+      for (const row of this.collectOverPrivilegedRows(result.findings)) {
+        rows.push({
+          ...row,
+          extensionName: result.extensionInfo.displayName,
+          extensionId: result.extensionInfo.id
+        });
+      }
+    }
+
+    return rows;
+  }
+
+  private extractCveId(finding: SecurityFinding): string | undefined {
+    const candidates = [finding.cveId, finding.id, finding.title, finding.description, finding.evidence]
+      .filter((value): value is string => typeof value === 'string' && value.length > 0);
+
+    for (const candidate of candidates) {
+      const match = candidate.match(/CVE-\d{4}-\d{4,8}/i);
+      if (match) {
+        return match[0].toUpperCase();
+      }
+    }
+
+    return undefined;
+  }
+
+  private getCveSource(finding: SecurityFinding): 'OSV' | 'NVD' {
+    const combined = `${finding.id || ''} ${finding.title || ''} ${finding.description || ''} ${finding.evidence || ''}`.toLowerCase();
+    if (this.isNvdCorroborated(finding) || combined.includes('source: nvd')) {
+      return 'NVD';
+    }
+
+    if (combined.includes('osv') || (finding.id || '').startsWith('LIVE_')) {
+      return 'OSV';
+    }
+
+    return 'NVD';
+  }
+
+  private isNvdCorroborated(finding: SecurityFinding): boolean {
+    const evidence = finding.evidence || '';
+    return /corroborated by nvd|corroborated with osv/i.test(evidence);
+  }
+
+  private cveReferenceUrl(cveId: string, source: 'OSV' | 'NVD'): string {
+    const encodedCveId = encodeURIComponent(cveId);
+    if (source === 'NVD') {
+      return `https://nvd.nist.gov/vuln/detail/${encodedCveId}`;
+    }
+
+    return `https://osv.dev/vulnerability/${encodedCveId}`;
+  }
+
+  private cveSourceLabel(source: 'OSV' | 'NVD', dualSource: boolean): string {
+    if (!dualSource) {
+      return source;
+    }
+
+    return source === 'NVD' ? 'NVD (OSV corroborated)' : 'OSV (NVD corroborated)';
+  }
+
+  private cveAdvisoryMarkdown(cveId: string, source: 'OSV' | 'NVD', dualSource: boolean): string {
+    const primaryAdvisory = `[${source}](${this.cveReferenceUrl(cveId, source)})`;
+    if (!dualSource) {
+      return primaryAdvisory;
+    }
+
+    const corroborationSource = source === 'NVD' ? 'OSV' : 'NVD';
+    return `${primaryAdvisory} / [${corroborationSource}](${this.cveReferenceUrl(cveId, corroborationSource)})`;
+  }
+
+  private cveAdvisoryHtml(cveId: string, source: 'OSV' | 'NVD', dualSource: boolean): string {
+    const primaryAdvisory = `<a href="${this.escapeHtml(this.cveReferenceUrl(cveId, source))}" target="_blank" rel="noreferrer">${this.escapeHtml(source)}</a>`;
+    if (!dualSource) {
+      return primaryAdvisory;
+    }
+
+    const corroborationSource = source === 'NVD' ? 'OSV' : 'NVD';
+    const corroborationAdvisory = `<a href="${this.escapeHtml(this.cveReferenceUrl(cveId, corroborationSource))}" target="_blank" rel="noreferrer">${this.escapeHtml(corroborationSource)}</a>`;
+    return `${primaryAdvisory} / ${corroborationAdvisory}`;
+  }
+
+  private severityBadgeHtml(severity: string): string {
+    const label = (severity || 'info').toUpperCase();
+    const cssClass = this.toSeverityClass(severity || 'info');
+    return `<span class="severity-badge ${cssClass}">${this.escapeHtml(label)}</span>`;
+  }
+
+  private markdownCell(value: unknown): string {
+    return String(value ?? '')
+      .replace(/\|/g, '\\|')
+      .replace(/\r?\n/g, '<br>')
+      .trim();
+  }
+
+  private markdownSeverityLabel(severity: string): string {
+    return `**${this.markdownCell((severity || 'info').toUpperCase())}**`;
+  }
+
+  private findingTypeLabel(type: FindingType): string {
+    switch (type) {
+      case FindingType.CVE:
+        return 'CVE';
+      case FindingType.VULNERABILITY:
+        return 'Non-CVE Vulnerability';
+      case FindingType.OVER_PRIVILEGED:
+        return 'Over-Privileged';
+      case FindingType.REPUTATION:
+        return 'Reputation';
+      case FindingType.BEHAVIORAL:
+      default:
+        return 'Behavioral';
+    }
   }
 
   private toRiskClass(level?: RiskLevel): string {

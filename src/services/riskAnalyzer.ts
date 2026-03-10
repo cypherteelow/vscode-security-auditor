@@ -44,11 +44,12 @@ export class RiskAnalyzerService {
     weightedValue: number;
   }> {
     const normalizedLimit = Math.max(1, Math.floor(limit));
+    const configuredWeights = this.getConfiguredFindingTypeWeights();
 
     return [...findings]
       .map(finding => {
         const type = this.getFindingType(finding);
-        const weightedValue = this.getSeverityScore(finding.severity) * finding.confidence * this.getFindingTypeWeight(type);
+        const weightedValue = this.getSeverityScore(finding.severity) * finding.confidence * this.getFindingTypeWeight(type, configuredWeights);
 
         return {
           findingId: finding.id,
@@ -162,19 +163,57 @@ export class RiskAnalyzerService {
     return 'normal';
   }
 
-  private getFindingTypeWeight(type: FindingType): number {
+  private getDefaultFindingTypeWeights(): Record<FindingType, number> {
+    return {
+      [FindingType.CVE]: 1.6,
+      [FindingType.VULNERABILITY]: 1.2,
+      [FindingType.OVER_PRIVILEGED]: 0.75,
+      [FindingType.REPUTATION]: 0.5,
+      [FindingType.BEHAVIORAL]: 1.3
+    };
+  }
+
+  private normalizeFindingTypeWeight(value: unknown, fallback: number): number {
+    if (typeof value !== 'number' || !Number.isFinite(value)) {
+      return fallback;
+    }
+
+    const bounded = Math.min(5, Math.max(0, value));
+    return Number(bounded.toFixed(2));
+  }
+
+  private getConfiguredFindingTypeWeights(): Record<FindingType, number> {
+    const defaults = this.getDefaultFindingTypeWeights();
+    const config = vscode.workspace.getConfiguration('securityAuditor');
+    const configured = config.get<Record<string, unknown>>('findingTypeWeights', {});
+
+    return {
+      [FindingType.CVE]: this.normalizeFindingTypeWeight(configured.cve, defaults[FindingType.CVE]),
+      [FindingType.VULNERABILITY]: this.normalizeFindingTypeWeight(configured.vulnerability, defaults[FindingType.VULNERABILITY]),
+      [FindingType.OVER_PRIVILEGED]: this.normalizeFindingTypeWeight(
+        configured.overPrivileged ?? configured['over-privileged'],
+        defaults[FindingType.OVER_PRIVILEGED]
+      ),
+      [FindingType.REPUTATION]: this.normalizeFindingTypeWeight(configured.reputation, defaults[FindingType.REPUTATION]),
+      [FindingType.BEHAVIORAL]: this.normalizeFindingTypeWeight(configured.behavioral, defaults[FindingType.BEHAVIORAL])
+    };
+  }
+
+  private getFindingTypeWeight(type: FindingType, configuredWeights?: Record<FindingType, number>): number {
+    const weights = configuredWeights || this.getConfiguredFindingTypeWeights();
+
     switch (type) {
       case FindingType.CVE:
-        return 1.25;
+        return weights[FindingType.CVE];
       case FindingType.VULNERABILITY:
-        return 1.1;
+        return weights[FindingType.VULNERABILITY];
       case FindingType.OVER_PRIVILEGED:
-        return 0.85;
+        return weights[FindingType.OVER_PRIVILEGED];
       case FindingType.REPUTATION:
-        return 0.6;
+        return weights[FindingType.REPUTATION];
       case FindingType.BEHAVIORAL:
       default:
-        return 1.0;
+        return weights[FindingType.BEHAVIORAL];
     }
   }
 
@@ -275,6 +314,7 @@ export class RiskAnalyzerService {
 
   private buildRiskScoreBreakdown(extensionInfo: ExtensionInfo, findings: SecurityFinding[]): RiskScoreBreakdown {
     const trustedExtension = isTrustedExtension(extensionInfo);
+    const configuredWeights = this.getConfiguredFindingTypeWeights();
     const typeContributions: RiskTypeContributions = {
       cve: 0,
       vulnerability: 0,
@@ -285,7 +325,7 @@ export class RiskAnalyzerService {
 
     for (const finding of findings) {
       const findingType = this.getFindingType(finding);
-      const weightedSeverity = this.getSeverityScore(finding.severity) * finding.confidence * this.getFindingTypeWeight(findingType);
+      const weightedSeverity = this.getSeverityScore(finding.severity) * finding.confidence * this.getFindingTypeWeight(findingType, configuredWeights);
 
       switch (findingType) {
         case FindingType.CVE:
@@ -414,6 +454,7 @@ export class RiskAnalyzerService {
     const { riskScore, riskLevel, findings, summary } = scanResult;
     const trustAssessment = getTrustAssessment(scanResult.extensionInfo);
     const trustSensitivity = this.getTrustedVendorSensitivity();
+    const configuredWeights = this.getConfiguredFindingTypeWeights();
     const cveFindings = findings.filter(f => this.getFindingType(f) === FindingType.CVE).length;
     const vulnerabilityFindings = findings.filter(f => this.getFindingType(f) === FindingType.VULNERABILITY).length;
     const vulnerabilityExposure = cveFindings + vulnerabilityFindings;
@@ -459,6 +500,7 @@ export class RiskAnalyzerService {
 
     explanation += 'Score Model Summary:\n';
     explanation += '  - Score combines finding severity, confidence, and risk type, then applies extension context and category effects\n';
+    explanation += `  - Type weights: CVE x${configuredWeights[FindingType.CVE]}, Vulnerability x${configuredWeights[FindingType.VULNERABILITY]}, Over-Privileged x${configuredWeights[FindingType.OVER_PRIVILEGED]}, Reputation x${configuredWeights[FindingType.REPUTATION]}, Behavioral x${configuredWeights[FindingType.BEHAVIORAL]}\n`;
     explanation += '  - Final score is normalized to 0-100 for prioritization\n\n';
 
     explanation += 'Vendor/Trust Context:\n';

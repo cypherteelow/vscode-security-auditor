@@ -230,12 +230,11 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
 
     const historyHtml = this.renderReportHistory(reportHistory);
     const lastScanLabel = this.getLastScanLabel();
-
     webview.html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${webview.cspSource};">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Security Dashboard</title>
   <style>
@@ -784,9 +783,9 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
       </div>
       <div class="stats-grid">
         <div class="card"><div class="label">Scanned</div><div class="value">${total}</div></div>
-        <div class="card"><div class="label">Critical</div><div class="value value-critical">${counts.critical}</div></div>
-        <div class="card"><div class="label">High</div><div class="value value-high">${counts.high}</div></div>
-        <div class="card"><div class="label">Medium</div><div class="value value-medium">${counts.medium}</div></div>
+        <div class="card"><div class="label">Critical Ext</div><div class="value value-critical">${counts.critical}</div></div>
+        <div class="card"><div class="label">High Ext</div><div class="value value-high">${counts.high}</div></div>
+        <div class="card"><div class="label">Medium Ext</div><div class="value value-medium">${counts.medium}</div></div>
         <div class="card"><div class="label">Allowlist</div><div class="value">${allowList.length}</div></div>
         <div class="card"><div class="label">Blocklist</div><div class="value">${blockList.length}</div></div>
       </div>
@@ -934,10 +933,26 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
           <option value="vscode-security-auditor.manageBlockList">Manage Blocklist</option>
           <option value="vscode-security-auditor.suppressFinding">Suppress Finding (Timed)</option>
           <option value="vscode-security-auditor.showTrendView">Show Trend View</option>
-          <option value="vscode-security-auditor.explainScanModel">How Scanning Works</option>
           <option value="vscode-security-auditor.verifySettings">Verify Settings Effectiveness</option>
+          <optgroup label="How It Works">
+            <option value="vscode-security-auditor.explainScanModel">How Scanning Works (Logic + Accuracy)</option>
+            <option value="vscode-security-auditor.openAbout">About BEYLIM</option>
+          </optgroup>
         </select>
         <button id="runDashboardAction">Run Selected Action</button>
+      </div>
+    </section>
+
+    <section class="panel reveal" style="--delay: 240ms;">
+      <div class="panel-header">
+        <div class="panel-title">How It Works</div>
+      </div>
+      <div class="report-panel-copy">
+        Open the scanner logic explainer to see how findings are produced, why results are reproducible, and how you can independently verify CVE evidence.
+      </div>
+      <div class="actions">
+        <button class="primary" data-command="vscode-security-auditor.explainScanModel">How Scanning Works</button>
+        <button data-command="vscode-security-auditor.openAbout">About BEYLIM</button>
       </div>
     </section>
   </div>

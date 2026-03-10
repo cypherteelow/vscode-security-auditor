@@ -1,10 +1,10 @@
 {
   "name": "vscode-security-auditor",
   "displayName": "BEYLIM VSC Scanner",
-  "description": "Security scanner and monitor for VSCode extensions - detects malicious behavior, monitors runtime activity, and enforces security policies",
-  "version": "0.3.1",
+  "description": "Extension risk scanner with NVD-first and OSV corroborated CVE intelligence, extension-attributed reporting, explainable scoring, governance controls, and exportable reports.",
+  "version": "0.3.4",
   "publisher": "security-tools",
-  "icon": "media/security-icon.png",
+  "icon": "media/Beylim VSC Logo.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/cypherteelow/vscode-security-auditor.git"
@@ -12,7 +12,7 @@
   "bugs": {
     "url": "https://github.com/cypherteelow/vscode-security-auditor/issues"
   },
-  "homepage": "https://github.com/cypherteelow/vscode-security-auditor#readme",
+  "homepage": "https://beylim.ca/",
   "engines": {
     "vscode": "^1.85.0"
   },
@@ -23,6 +23,8 @@
   "keywords": [
     "security",
     "extension scanner",
+    "nvd",
+    "osv",
     "malware detection",
     "security audit",
     "governance"
@@ -94,6 +96,10 @@
         "title": "BEYLIM VSC Scanner: Open Dashboard"
       },
       {
+        "command": "vscode-security-auditor.openAbout",
+        "title": "BEYLIM VSC Scanner: About BEYLIM"
+      },
+      {
         "command": "vscode-security-auditor.manageAllowList",
         "title": "BEYLIM VSC Scanner: Manage Allowlist"
       },
@@ -151,11 +157,11 @@
       },
       {
         "view": "commandPaletteView",
-        "contents": "Quick Actions for BEYLIM VSC Scanner.\n[Open Dashboard](command:vscode-security-auditor.openDashboard) · [Scan All Extensions](command:vscode-security-auditor.scanAllExtensions)"
-        },
-        {
-          "view": "securityDashboardView",
-            "contents": "Loading Security Dashboard...\n[Open Dashboard](command:vscode-security-auditor.openDashboard)\n[Show Security Report](command:vscode-security-auditor.showReport)\n[Show Executive View (HTML)](command:vscode-security-auditor.showExecutiveView)\n[Show Extension Breakdown (HTML)](command:vscode-security-auditor.showExtensionReport)\n[Export Report (Choose Format)](command:vscode-security-auditor.exportReport)\n[Export Executive View](command:vscode-security-auditor.exportExecutiveView)\n[Export Extension Breakdown (HTML)](command:vscode-security-auditor.exportExtensionReport)"
+        "contents": "Quick Actions for BEYLIM VSC Scanner.\n[Open Dashboard](command:vscode-security-auditor.openDashboard) · [Scan All Extensions](command:vscode-security-auditor.scanAllExtensions) · [About BEYLIM](command:vscode-security-auditor.openAbout)"
+      },
+      {
+        "view": "securityDashboardView",
+        "contents": "Loading Security Dashboard...\n[Open Dashboard](command:vscode-security-auditor.openDashboard)\n[Show Security Report](command:vscode-security-auditor.showReport)\n[Show Executive View (HTML)](command:vscode-security-auditor.showExecutiveView)\n[Show Extension Breakdown (HTML)](command:vscode-security-auditor.showExtensionReport)\n[Export Report (Choose Format)](command:vscode-security-auditor.exportReport)\n[Export Executive View](command:vscode-security-auditor.exportExecutiveView)\n[Export Extension Breakdown (HTML)](command:vscode-security-auditor.exportExtensionReport)"
       }
     ],
     "menus": {
@@ -164,21 +170,21 @@
           "command": "vscode-security-auditor.viewExtensionDetails",
           "when": "view == securityAuditorView && viewItem == extension",
           "group": "navigation@1"
-          },
-          {
-            "command": "vscode-security-auditor.showExtensionReport",
-            "when": "view == securityAuditorView && viewItem == extension",
-            "group": "navigation@2"
-          },
-          {
-            "command": "vscode-security-auditor.exportExtensionReport",
-            "when": "view == securityAuditorView && viewItem == extension",
-            "group": "navigation@3"
-          },
-          {
-            "command": "vscode-security-auditor.suppressFinding",
-            "when": "view == securityAuditorView && viewItem == extension",
-            "group": "navigation@4"
+        },
+        {
+          "command": "vscode-security-auditor.showExtensionReport",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "navigation@2"
+        },
+        {
+          "command": "vscode-security-auditor.exportExtensionReport",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "navigation@3"
+        },
+        {
+          "command": "vscode-security-auditor.suppressFinding",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "navigation@4"
         },
         {
           "command": "vscode-security-auditor.unblockExtension",
@@ -208,7 +214,12 @@
           },
           "securityAuditor.riskThreshold": {
             "type": "string",
-            "enum": ["low", "medium", "high", "critical"],
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              "critical"
+            ],
             "default": "medium",
             "description": "Minimum risk level to trigger alerts"
           },
@@ -250,7 +261,12 @@
           "securityAuditor.enableLiveCveChecks": {
             "type": "boolean",
             "default": true,
-            "description": "Use OSV online database for live CVE checks on dependencies"
+            "description": "Enable live dependency CVE checks using NVD (primary) and OSV (corroboration)."
+          },
+          "securityAuditor.enableNvdCrossCheck": {
+            "type": "boolean",
+            "default": true,
+            "description": "Validate discovered CVEs against NIST NVD and mark dual-source corroboration when both NVD and OSV agree."
           },
           "securityAuditor.enableOnlineReputation": {
             "type": "boolean",
@@ -269,9 +285,56 @@
         "properties": {
           "securityAuditor.trustedVendorSensitivity": {
             "type": "string",
-            "enum": ["strict", "normal", "lenient"],
+            "enum": [
+              "strict",
+              "normal",
+              "lenient"
+            ],
             "default": "normal",
             "description": "How strongly trusted vendors reduce risk scoring (strict = less trust reduction, lenient = more trust reduction)"
+          }
+        }
+      },
+      {
+        "title": "BEYLIM VSC Scanner - Risk Scoring",
+        "properties": {
+          "securityAuditor.findingTypeWeights": {
+            "type": "object",
+            "default": {
+              "cve": 1.6,
+              "vulnerability": 1.2,
+              "overPrivileged": 0.75,
+              "reputation": 0.5,
+              "behavioral": 1.3
+            },
+            "description": "Relative importance weights used in risk scoring per finding type (recommended balanced baseline defaults).",
+            "properties": {
+              "cve": {
+                "type": "number",
+                "default": 1.6,
+                "description": "Weight for CVE findings. Higher values make CVEs contribute more to risk score."
+              },
+              "vulnerability": {
+                "type": "number",
+                "default": 1.2,
+                "description": "Weight for non-CVE vulnerability findings."
+              },
+              "overPrivileged": {
+                "type": "number",
+                "default": 0.75,
+                "description": "Weight for over-privileged findings."
+              },
+              "reputation": {
+                "type": "number",
+                "default": 0.5,
+                "description": "Weight for reputation findings."
+              },
+              "behavioral": {
+                "type": "number",
+                "default": 1.3,
+                "description": "Weight for behavioral findings."
+              }
+            }
           }
         }
       },
@@ -310,6 +373,27 @@
             "type": "string",
             "default": "security-report-archive",
             "description": "Target folder used by Dashboard > Past Reports > Archive. Absolute paths are supported. Relative paths resolve from the first workspace folder."
+          },
+          "securityAuditor.reportDetailedFindingTypes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "cve",
+                "vulnerability",
+                "over-privileged",
+                "reputation",
+                "behavioral"
+              ]
+            },
+            "default": [
+              "cve",
+              "vulnerability",
+              "over-privileged",
+              "reputation",
+              "behavioral"
+            ],
+            "description": "Controls which finding types appear in detailed findings sections across reports. Summary totals remain unfiltered."
           }
         }
       }
@@ -337,4 +421,3 @@
     "semver": "^7.5.4"
   }
 }
-

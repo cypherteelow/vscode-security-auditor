@@ -17,7 +17,8 @@ BEYLIM VSC Scanner
 ├─ Dashboard
 │  ├─ Risk Snapshot
 │  ├─ Reports Center
-│  └─ Security Settings actions
+│  ├─ Security Settings actions
+│  └─ How It Works panel
 ├─ Scan Results
 │  ├─ BLOCKLIST
 │  ├─ CRITICAL/HIGH/MEDIUM/LOW/SAFE
@@ -61,6 +62,9 @@ flowchart LR
 | Allow Extension | Right-click | Add to allowlist |
 | Show Risk Trend View | - | Compare current scan to previous scan |
 | Suppress Finding (Timed) | - | Create expiring false-positive suppression |
+| How Scanning Works | - | Open deep-dive scan model and glossary |
+| Verify Settings Effectiveness | - | Show runtime evidence for active settings |
+| About BEYLIM | - | Open BEYLIM information page |
 | Refresh Extension List | - | Update panel |
 | Open Settings | - | Configure extension |
 
@@ -106,6 +110,18 @@ Access commands: `Ctrl+Shift+P` (Windows/Linux) or `Cmd+Shift+P` (Mac)
 
   // Incremental cache max age in minutes
   "securityAuditor.scanCacheMaxAgeMinutes": 120,
+
+  // Validate CVE findings against NVD in addition to OSV checks
+  "securityAuditor.enableNvdCrossCheck": true,
+
+  // Relative score weight per finding type
+  "securityAuditor.findingTypeWeights": {
+    "cve": 1.6,
+    "vulnerability": 1.2,
+    "overPrivileged": 0.75,
+    "reputation": 0.5,
+    "behavioral": 1.3
+  },
   
   // Trusted extensions (skip scanning)
   "securityAuditor.allowedExtensions": [
@@ -125,7 +141,16 @@ Access commands: `Ctrl+Shift+P` (Windows/Linux) or `Cmd+Shift+P` (Mac)
   ],
 
   // Archive destination used by Dashboard > Archive action
-  "securityAuditor.reportArchiveFolder": "security-report-archive"
+  "securityAuditor.reportArchiveFolder": "security-report-archive",
+
+  // Detailed findings report filter (summary totals remain unfiltered)
+  "securityAuditor.reportDetailedFindingTypes": [
+    "cve",
+    "vulnerability",
+    "over-privileged",
+    "reputation",
+    "behavioral"
+  ]
 }
 ```
 

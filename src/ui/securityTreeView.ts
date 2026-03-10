@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { CommunityReputation, ExtensionInfo, RiskLevel, ScanResult, SecurityFinding } from '../types';
-import { countFindingsByType, getVulnerabilityExposureCount } from '../utils/findingType';
+import { countFindingsByType } from '../utils/findingType';
 import { buildPolicyAwareGrouping } from './treeGrouping';
 
 export class SecurityTreeItem extends vscode.TreeItem {
@@ -45,12 +45,12 @@ export class SecurityTreeItem extends vscode.TreeItem {
       md.appendMarkdown(`- **Risk Score:** ${this.extensionInfo.riskScore}/100\n`);
 
       const drivers = this.getRiskDriverCounts(this.extensionInfo.findings || []);
-      if (drivers.cve > 0 || drivers.overPrivileged > 0 || drivers.vulnerability > 0) {
-        md.appendMarkdown(`- **Risk Drivers:** CVE ${drivers.cve} • Over-Privileged ${drivers.overPrivileged} • Vulnerability Exposure ${drivers.vulnerability}\n`);
+      if (drivers.cve > 0 || drivers.overPrivileged > 0) {
+        md.appendMarkdown(`- **Risk Drivers:** CVE ${drivers.cve} • Over-Privileged ${drivers.overPrivileged}\n`);
       }
 
       if (this.scanResult?.riskBreakdown) {
-        md.appendMarkdown(`- **Score Breakdown:** CVE ${this.scanResult.riskBreakdown.typeContributions.cve}, Vulnerability ${this.scanResult.riskBreakdown.typeContributions.vulnerability}, Over-Privileged ${this.scanResult.riskBreakdown.typeContributions.overPrivileged}, Behavioral ${this.scanResult.riskBreakdown.typeContributions.behavioral}\n`);
+        md.appendMarkdown(`- **Score Breakdown:** CVE ${this.scanResult.riskBreakdown.typeContributions.cve}, Over-Privileged ${this.scanResult.riskBreakdown.typeContributions.overPrivileged}, Behavioral ${this.scanResult.riskBreakdown.typeContributions.behavioral}, Reputation ${this.scanResult.riskBreakdown.typeContributions.reputation}\n`);
       }
     }
 
@@ -114,12 +114,11 @@ export class SecurityTreeItem extends vscode.TreeItem {
     return this.extensionInfo.communitySignals.find(signal => signal.source === 'vscode-marketplace');
   }
 
-  private getRiskDriverCounts(findings: SecurityFinding[]): { cve: number; overPrivileged: number; vulnerability: number } {
+  private getRiskDriverCounts(findings: SecurityFinding[]): { cve: number; overPrivileged: number } {
     const counts = countFindingsByType(findings);
     return {
       cve: counts.cve,
-      overPrivileged: counts.overPrivileged,
-      vulnerability: getVulnerabilityExposureCount(counts)
+      overPrivileged: counts.overPrivileged
     };
   }
 
@@ -233,8 +232,8 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
           ? ` • Allowlist ${allowlistedResults.length}`
           : '';
         const staleSuffix = staleCount > 0 ? ` • Stale ${staleCount}` : '';
-        item.description = `CVE ${drivers.cve} • Over-Priv ${drivers.overPrivileged} • VulnExp ${drivers.vulnerability}${policySuffix}${staleSuffix}`;
-        item.tooltip = `${level.toUpperCase()} risk group\nExtensions: ${results.length}\nDriver totals: CVE ${drivers.cve}, Over-Privileged ${drivers.overPrivileged}, Vulnerability Exposure ${drivers.vulnerability}`
+        item.description = `CVE ${drivers.cve} • Over-Priv ${drivers.overPrivileged}${policySuffix}${staleSuffix}`;
+        item.tooltip = `${level.toUpperCase()} risk group\nExtensions: ${results.length}\nDriver totals: CVE ${drivers.cve}, Over-Privileged ${drivers.overPrivileged}`
           + (level === RiskLevel.SAFE
             ? `\nAllowlist entries: ${allowlistedResults.length}`
             : '');
@@ -422,7 +421,7 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
   private getResultDescription(result: ScanResult, allowSet?: Set<string>): string {
     const base = `${result.riskScore}/100`;
     const drivers = this.getRiskDriverCounts(result.findings || []);
-    const driversLabel = ` • CVE:${drivers.cve} OP:${drivers.overPrivileged} VulnExp:${drivers.vulnerability}`;
+    const driversLabel = ` • CVE:${drivers.cve} OP:${drivers.overPrivileged}`;
     const marketSignal = result.extensionInfo.communitySignals?.find(signal => signal.source === 'vscode-marketplace');
     const allowListed = (allowSet || this.getAllowlistSet()).has(result.extensionInfo.id);
     const allowLabel = allowListed ? ' • ALLOWLISTED' : '';
@@ -469,25 +468,23 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
     return `${totalDays} day(s)`;
   }
 
-  private getRiskDriverCounts(findings: SecurityFinding[]): { cve: number; overPrivileged: number; vulnerability: number } {
+  private getRiskDriverCounts(findings: SecurityFinding[]): { cve: number; overPrivileged: number } {
     const counts = countFindingsByType(findings);
     return {
       cve: counts.cve,
-      overPrivileged: counts.overPrivileged,
-      vulnerability: getVulnerabilityExposureCount(counts)
+      overPrivileged: counts.overPrivileged
     };
   }
 
-  private getAggregateRiskDriverCounts(results: ScanResult[]): { cve: number; overPrivileged: number; vulnerability: number } {
+  private getAggregateRiskDriverCounts(results: ScanResult[]): { cve: number; overPrivileged: number } {
     return results.reduce(
       (totals, result) => {
         const counts = this.getRiskDriverCounts(result.findings || []);
         totals.cve += counts.cve;
         totals.overPrivileged += counts.overPrivileged;
-        totals.vulnerability += counts.vulnerability;
         return totals;
       },
-      { cve: 0, overPrivileged: 0, vulnerability: 0 }
+      { cve: 0, overPrivileged: 0 }
     );
   }
 
@@ -557,7 +554,7 @@ export class SecurityTreeViewProvider implements vscode.TreeDataProvider<Securit
     item.description = `Risk C${riskCounts.critical} H${riskCounts.high} M${riskCounts.medium} L${riskCounts.low} S${riskCounts.safe}${staleCount > 0 ? ` • Stale ${staleCount}` : ''}`;
     item.tooltip = `Allowlisted scanned extensions: ${allowlistedResults.length}\n`
       + `Risk levels: Critical ${riskCounts.critical}, High ${riskCounts.high}, Medium ${riskCounts.medium}, Low ${riskCounts.low}, Safe ${riskCounts.safe}\n`
-      + `Driver totals: CVE ${drivers.cve}, Over-Privileged ${drivers.overPrivileged}, Vulnerability Exposure ${drivers.vulnerability}`;
+      + `Driver totals: CVE ${drivers.cve}, Over-Privileged ${drivers.overPrivileged}`;
 
     return item;
   }

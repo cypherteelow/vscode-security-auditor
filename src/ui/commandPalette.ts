@@ -57,6 +57,13 @@ const AVAILABLE_COMMANDS: CommandItem[] = [
     description: 'Suppress a finding ID for one extension with an expiration window',
     icon: 'mute',
     category: 'Quick Actions'
+  },
+  {
+    command: 'vscode-security-auditor.openAbout',
+    title: 'About BEYLIM',
+    description: 'Open BEYLIM website and product information',
+    icon: 'globe',
+    category: 'Quick Actions'
   }
 ];
 

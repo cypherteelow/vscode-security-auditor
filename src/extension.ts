@@ -18,7 +18,7 @@ import {
   PolicyAction,
   ScanTrendSummary
 } from './types';
-import { countFindingsByType, getVulnerabilityExposureCount, resolveFindingType } from './utils/findingType';
+import { countFindingsByType, resolveFindingType } from './utils/findingType';
 import { getTrustAssessment, isTrustedExtension } from './utils/trustProfiles';
 import {
   cleanupExpiredSuppressions,
@@ -367,6 +367,13 @@ function registerCommands(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('vscode-security-auditor.openDashboard', () => {
       vscode.commands.executeCommand('workbench.view.extension.securityAuditorPanel');
+    })
+  );
+
+  // About BEYLIM
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vscode-security-auditor.openAbout', async () => {
+      await vscode.env.openExternal(vscode.Uri.parse('https://beylim.ca/'));
     })
   );
 
@@ -1254,10 +1261,17 @@ function generateScanSummary(results: ScanResult[], trend?: ScanTrendSummary): s
       const counts = countFindingsByType(result.findings);
       totals.cve += counts.cve;
       totals.overPrivileged += counts.overPrivileged;
-      totals.vulnerability += getVulnerabilityExposureCount(counts);
       return totals;
     },
-    { cve: 0, overPrivileged: 0, vulnerability: 0 }
+    { cve: 0, overPrivileged: 0 }
+  );
+  const severityTotals = results.reduce(
+    (totals, result) => {
+      totals.critical += result.summary.criticalFindings;
+      totals.high += result.summary.highFindings;
+      return totals;
+    },
+    { critical: 0, high: 0 }
   );
 
   let summary = `Scanned ${results.length} extensions. `;
@@ -1274,7 +1288,8 @@ function generateScanSummary(results: ScanResult[], trend?: ScanTrendSummary): s
     summary += `No high-risk extensions found`;
   }
 
-  summary += ` • Drivers: CVE ${driverTotals.cve}, Over-Privileged ${driverTotals.overPrivileged}, Vulnerability Exposure ${driverTotals.vulnerability}`;
+  summary += ` • Drivers: CVE ${driverTotals.cve}, Over-Privileged ${driverTotals.overPrivileged}`;
+  summary += ` • Findings: critical ${severityTotals.critical}, high ${severityTotals.high}`;
 
   if (trend?.hasBaseline) {
     summary += ` • Since last scan: higher ${trend.movedToHigherRisk}, lower ${trend.movedToLowerRisk}, critical delta ${trend.riskDistributionDelta.critical >= 0 ? '+' : ''}${trend.riskDistributionDelta.critical}`;
@@ -1869,6 +1884,7 @@ async function showSettingsVerificationReport(): Promise<void> {
   const enableRuntimeMonitoring = config.get<boolean>('enableRuntimeMonitoring', true);
   const enableAIMonitoring = config.get<boolean>('enableAIMonitoring', true);
   const enableLiveCveChecks = config.get<boolean>('enableLiveCveChecks', true);
+  const enableNvdCrossCheck = config.get<boolean>('enableNvdCrossCheck', true);
   const enableOnlineReputation = config.get<boolean>('enableOnlineReputation', true);
   const enableGitHubReputation = config.get<boolean>('enableGitHubReputation', true);
   const alertOnAllowlistedHighRisk = config.get<boolean>('alertOnAllowlistedHighRisk', true);
@@ -1911,7 +1927,7 @@ async function showSettingsVerificationReport(): Promise<void> {
   } else {
     content += toLine('pass', 'Last Scan Mode', `${lastScanEvidence.scanMode} (${lastScanEvidence.scannedExtensions} extension(s)) at ${lastScanEvidence.scannedAt.toLocaleString()}`);
     content += toLine('pass', 'Alert Popup Policy', `Gate=${lastScanEvidence.alertSeverityGate.toUpperCase()} with alertOnHighRisk=${lastScanEvidence.alertOnHighRisk} (configured riskThreshold=${lastScanEvidence.riskThreshold.toUpperCase()}).`);
-    content += toLine('info', 'Telemetry', `Dependencies scanned: ${scannerTelemetry.dependencyExtensions}, OSV requests: ${scannerTelemetry.liveCveRequestCount}, Marketplace lookups: ${scannerTelemetry.marketplaceLookupCount}, GitHub lookups: ${scannerTelemetry.githubLookupCount}, cache hits: ${scannerTelemetry.cacheHits}, cache misses: ${scannerTelemetry.cacheMisses}, suppressed findings: ${scannerTelemetry.suppressedFindings}`);
+    content += toLine('info', 'Telemetry', `Dependencies scanned: ${scannerTelemetry.dependencyExtensions}, OSV batch requests: ${scannerTelemetry.liveCveRequestCount}, NVD requests: ${scannerTelemetry.nvdRequestCount}, NVD corroborations: ${scannerTelemetry.nvdConfirmedFindings}, Marketplace lookups: ${scannerTelemetry.marketplaceLookupCount}, GitHub lookups: ${scannerTelemetry.githubLookupCount}, cache hits: ${scannerTelemetry.cacheHits}, cache misses: ${scannerTelemetry.cacheMisses}, suppressed findings: ${scannerTelemetry.suppressedFindings}`);
   }
 
   if (lastScanTrend?.hasBaseline) {
@@ -1927,15 +1943,32 @@ async function showSettingsVerificationReport(): Promise<void> {
   if (!lastScanEvidence) {
     content += toLine('info', 'enableLiveCveChecks', 'Run a scan to collect proof counters.');
   } else if (!enableLiveCveChecks) {
-    content += scannerTelemetry.liveCveRequestCount === 0
-      ? toLine('pass', 'enableLiveCveChecks', 'Disabled and no OSV requests were made in the last scan.')
-      : toLine('fail', 'enableLiveCveChecks', `Disabled but ${scannerTelemetry.liveCveRequestCount} OSV request(s) were observed.`);
+    const liveSourceRequests = scannerTelemetry.liveCveRequestCount + scannerTelemetry.nvdRequestCount;
+    content += liveSourceRequests === 0
+      ? toLine('pass', 'enableLiveCveChecks', 'Disabled and no live CVE source requests (NVD/OSV) were made in the last scan.')
+      : toLine('fail', 'enableLiveCveChecks', `Disabled but ${scannerTelemetry.liveCveRequestCount} OSV request(s) and ${scannerTelemetry.nvdRequestCount} NVD request(s) were observed.`);
   } else if (scannerTelemetry.dependencyExtensions === 0) {
     content += toLine('info', 'enableLiveCveChecks', 'Enabled, but no extensions with dependencies were scanned.');
   } else {
     content += scannerTelemetry.liveCveRequestCount > 0
-      ? toLine('pass', 'enableLiveCveChecks', `Enabled and ${scannerTelemetry.liveCveRequestCount} OSV request(s) were made (${liveCveFindings} live CVE finding(s)).`)
+      ? toLine('pass', 'enableLiveCveChecks', `Enabled and ${scannerTelemetry.liveCveRequestCount} OSV request(s) were made with NVD-first corroboration mode active (${liveCveFindings} live CVE finding(s)).`)
       : toLine('warn', 'enableLiveCveChecks', 'Enabled, dependencies exist, but no OSV request was observed in the last scan.');
+  }
+
+  if (!enableLiveCveChecks) {
+    content += toLine('info', 'enableNvdCrossCheck', 'Skipped because enableLiveCveChecks is disabled.');
+  } else if (!lastScanEvidence) {
+    content += toLine('info', 'enableNvdCrossCheck', 'Run a scan to collect proof counters.');
+  } else if (!enableNvdCrossCheck) {
+    content += scannerTelemetry.nvdRequestCount === 0
+      ? toLine('pass', 'enableNvdCrossCheck', 'Disabled and no NVD requests were made in the last scan.')
+      : toLine('fail', 'enableNvdCrossCheck', `Disabled but ${scannerTelemetry.nvdRequestCount} NVD request(s) were observed.`);
+  } else if (liveCveFindings === 0) {
+    content += toLine('info', 'enableNvdCrossCheck', 'Enabled, but no live CVE findings were available for NVD corroboration.');
+  } else {
+    content += scannerTelemetry.nvdRequestCount > 0
+      ? toLine('pass', 'enableNvdCrossCheck', `Enabled and ${scannerTelemetry.nvdRequestCount} NVD request(s) were made (${scannerTelemetry.nvdConfirmedFindings} finding(s) corroborated by NVD).`)
+      : toLine('warn', 'enableNvdCrossCheck', 'Enabled with live CVE findings, but no NVD requests were observed in the last scan.');
   }
 
   if (!lastScanEvidence) {
@@ -2052,43 +2085,133 @@ async function showSettingsVerificationReport(): Promise<void> {
 }
 
 async function showScanModelExplanation(): Promise<void> {
-  const content = `# How BEYLIM VSC Scanner Works\n\n`
-    + `BEYLIM VSC Scanner combines static analysis, live intelligence, policy controls, and runtime evidence so teams can make faster and safer extension decisions.\n\n`
-    + `## End-to-End Scan Model\n`
-    + `1. **Discover Extensions**\n`
-    + `- Enumerates installed extensions and metadata (publisher, version, capabilities).\n`
-    + `2. **Run Static + Intelligence Checks**\n`
-    + `- Detects suspicious behaviors and known risky patterns.\n`
-    + `- Resolves dependency CVEs with live advisory checks (OSV).\n`
-    + `- Pulls Marketplace and optional GitHub trust/freshness context.\n`
-    + `3. **Apply Suppression + Caching Controls**\n`
-    + `- Timed suppressions remove approved false positives until expiry.\n`
-    + `- Incremental cache can reuse recent scan data for faster rescans.\n`
-    + `4. **Compute Explainable Risk Score**\n`
-    + `- Weighted contributions: CVE, Vulnerability, Over-Privileged, Behavioral, Reputation.\n`
-    + `- Adds characteristics multiplier and category bonuses, then normalizes 0-100.\n`
-    + `5. **Enforce Policy + Present Results**\n`
-    + `- Blocklist precedence is always enforced over allowlist.\n`
-    + `- Results are grouped with stale indicators and trend deltas versus prior scans.\n\n`
-    + `## Visual Flow (Text)\n`
-    + `Discover -> Static/Live Checks -> Suppressions + Cache -> Explainable Score -> Policy Enforcement -> Dashboard/Reports\n\n`
-    + `## Governance Controls\n`
-    + `- **Allowlist / Blocklist Conflict Guardrails:** prompts resolve overlap and preserve precedence.\n`
-    + `- **Lifecycle Enforcement:** install/update events can be re-evaluated and policy-checked.\n`
-    + `- **Allowlisted Risk Escalation Alerts:** warns when trusted/allowed extensions move into HIGH/CRITICAL risk.\n\n`
-    + `## Reporting and Trend Analysis\n`
-    + `- Security report, executive summary, and extension-specific breakdown exports.\n`
-    + `- Trend view includes movement to higher/lower risk, risk-level deltas, and population change.\n`
-    + `- Dashboard Reports Center includes search, filtering, archiving, and deletion workflows.\n\n`
-    + `## Operational Guidance\n`
-    + `- Treat **CRITICAL/HIGH** as immediate triage.\n`
-    + `- Review **Over-Privileged** and **Reputation** signals with business context.\n`
-    + `- Use timed suppression only for validated false positives and revisit before expiry.\n`
-    + `- Keep auto-scan and trend tracking enabled for continuous posture visibility.\n\n`
-    + `## Transparency\n`
-    + `- Scores indicate prioritization, not automatic guilt.\n`
-    + `- Findings always include evidence and recommended actions.\n`
-    + `- Settings Verification provides runtime evidence that controls are actually applied.\n`;
+  const configuration = vscode.workspace.getConfiguration('securityAuditor');
+
+  const recommendedWeights: Record<string, number> = {
+    cve: 1.6,
+    vulnerability: 1.2,
+    overPrivileged: 0.75,
+    reputation: 0.5,
+    behavioral: 1.3
+  };
+
+  const configuredWeights = configuration.get<Record<string, number>>(
+    'findingTypeWeights',
+    recommendedWeights
+  );
+
+  const weightLabels: Record<string, string> = {
+    cve: 'CVE',
+    vulnerability: 'Vulnerability',
+    overPrivileged: 'Over-Privileged',
+    reputation: 'Reputation',
+    behavioral: 'Behavioral'
+  };
+
+  const weightOrder = ['cve', 'vulnerability', 'behavioral', 'overPrivileged', 'reputation'];
+  const activeWeightLines = weightOrder
+    .map((key) => {
+      const activeValue = typeof configuredWeights[key] === 'number'
+        ? configuredWeights[key]
+        : recommendedWeights[key];
+      const recommendedValue = recommendedWeights[key];
+      return `- **${weightLabels[key]}:** ${activeValue.toFixed(2)} (recommended ${recommendedValue.toFixed(2)})`;
+    })
+    .join('\n');
+
+  const detailedTypeLabels: Record<string, string> = {
+    cve: 'CVE',
+    vulnerability: 'Vulnerability',
+    'over-privileged': 'Over-Privileged',
+    reputation: 'Reputation',
+    behavioral: 'Behavioral'
+  };
+
+  const configuredDetailedTypes = configuration.get<string[]>(
+    'reportDetailedFindingTypes',
+    Object.keys(detailedTypeLabels)
+  );
+
+  const normalizedDetailedTypes = configuredDetailedTypes
+    .map((type) => type.toLowerCase())
+    .filter((type) => Object.prototype.hasOwnProperty.call(detailedTypeLabels, type));
+
+  const detailedTypesSummary = normalizedDetailedTypes.length > 0
+    ? normalizedDetailedTypes.map((type) => detailedTypeLabels[type]).join(', ')
+    : 'None. Detailed finding tables are intentionally empty, while summary totals still include all findings.';
+
+  const content = `# How BEYLIM VSC Scanner Works (Deep Dive)\n\n`
+    + `This guide explains exactly what is scanned, how findings become scores, why numbers can differ between sections, and what every major term means.\n\n`
+    + `## 1) End-to-End Scan Pipeline\n`
+    + `1. **Discovery and normalization**\n`
+    + `- Reads installed extension metadata such as publisher, version, activation events, capabilities, and package descriptors.\n`
+    + `- Normalizes each extension into a common model so every extension is evaluated with the same logic.\n`
+    + `2. **Static and behavior-oriented checks**\n`
+    + `- Looks for risky code and manifest patterns (obfuscation hints, suspicious network usage, dangerous permission combinations, and similar indicators).\n`
+    + `- Produces deterministic findings tied to concrete evidence.\n`
+    + `3. **Vulnerability intelligence checks**\n`
+    + `- Matches dependency and package information against OSV data for CVE-backed exposure detection.\n`
+    + `- Optionally corroborates CVE references with NVD for higher confidence in advisory identity.\n`
+    + `4. **Trust and reputation enrichment**\n`
+    + `- Uses Marketplace and optional GitHub signals (when enabled) to add context such as maintenance health and ecosystem trust indicators.\n`
+    + `- Reputation is contextual only; it never replaces hard security evidence.\n`
+    + `5. **Suppression and cache governance**\n`
+    + `- Timed suppressions hide approved false positives until expiry.\n`
+    + `- Cache entries are constrained by max-age so stale intelligence is not treated as fresh.\n`
+    + `6. **Risk scoring and policy enforcement**\n`
+    + `- Calculates a normalized 0-100 risk score from finding severity, confidence, type weight, and model multipliers/bonuses.\n`
+    + `- Applies policy deterministically: blocklist precedence always overrides allowlist.\n`
+    + `7. **Presentation and reporting**\n`
+    + `- Produces dashboard views and reports (full, executive, extension) with transparent section labels and scope notes.\n\n`
+    + `## 2) Risk Score Math (Plain Language)\n`
+    + `The score is explainable, not black-box. A simplified view is:\n\n`
+    + `risk contribution ~= severity x confidence x finding-type-weight x multipliers\n\n`
+    + `Then category bonuses and normalization are applied to produce a final 0-100 score.\n\n`
+    + `## 3) Recommended Baseline Weights and Why\n`
+    + `These defaults are tuned for balanced triage: prioritize externally corroborated and intent-heavy risk while keeping contextual signals useful but not dominant.\n\n`
+    + `- **CVE 1.60:** highest emphasis because CVEs are externally tracked and often map to known exploit paths.\n`
+    + `- **Behavioral 1.30:** strong emphasis because suspicious runtime behavior can indicate active malicious intent.\n`
+    + `- **Vulnerability 1.20:** important technical weakness signal, but less explicit than CVE-backed evidence.\n`
+    + `- **Over-Privileged 0.75:** meaningful least-privilege signal, but can be legitimate by design in some extension classes.\n`
+    + `- **Reputation 0.50:** useful context for confidence and prioritization, but intentionally lowest to avoid popularity bias.\n\n`
+    + `### Active Weights in Your Current Settings\n`
+    + `${activeWeightLines}\n\n`
+    + `## 4) Why Some Counts May Differ Across Sections\n`
+    + `When numbers look different, the sections are usually reporting different scopes (not conflicting data):\n`
+    + `- **Extension Risk Level counts:** number of extensions in Critical/High/Medium/Low buckets.\n`
+    + `- **Finding Severity counts:** number of individual findings by severity.\n`
+    + `- **Detailed Findings tables:** can be filtered by finding type, while summary totals remain unfiltered.\n\n`
+    + `### Active Detailed Finding Type Filter\n`
+    + `- ${detailedTypesSummary}\n\n`
+    + `## 5) How to Tune Safely\n`
+    + `- Change one setting at a time and rescan to observe impact.\n`
+    + `- Keep CVE and Behavioral above 1.0 unless your environment has a strict compensating control model.\n`
+    + `- Keep Reputation lower than hard evidence categories to prevent trust-signal overfitting.\n`
+    + `- If detailed tables seem sparse, review reportDetailedFindingTypes first before changing scanner sensitivity.\n\n`
+    + `## 6) Accuracy and Trust Model\n`
+    + `- **Deterministic:** same input state + same settings => same output.\n`
+    + `- **Evidence-backed:** findings include traceable evidence (CVE references, pattern hits, permission analysis, or trust metadata).\n`
+    + `- **Freshness-aware:** stale data controls reduce outdated conclusions.\n`
+    + `- **Governance-friendly:** allowlist, blocklist, and timed suppressions are explicit and auditable.\n`
+    + `- **Human-in-the-loop:** scanner output supports decisions; final acceptance should include business context.\n\n`
+    + `## 7) Glossary\n`
+    + `- **CVE:** Common Vulnerabilities and Exposures identifier for publicly tracked vulnerabilities.\n`
+    + `- **OSV:** Open Source Vulnerability database format/source used for dependency vulnerability matching.\n`
+    + `- **NVD:** National Vulnerability Database; optional corroboration source for CVE metadata.\n`
+    + `- **Finding:** A single detected security concern with type, severity, confidence, and evidence.\n`
+    + `- **Finding Type:** Category of finding (CVE, Vulnerability, Over-Privileged, Reputation, Behavioral).\n`
+    + `- **Severity:** Impact level of a finding (for example critical/high/medium/low).\n`
+    + `- **Confidence:** How strongly the scanner believes a finding is valid based on available evidence.\n`
+    + `- **Over-Privileged:** Extension requests permissions/capabilities beyond likely functional necessity.\n`
+    + `- **Behavioral:** Suspicious behavior patterns that may indicate unsafe runtime actions.\n`
+    + `- **Reputation Signal:** Community and maintenance context (publisher trust, project activity, etc.).\n`
+    + `- **Suppression:** Time-bounded override for known false positives; expires automatically.\n`
+    + `- **Risk Score:** Normalized 0-100 score representing combined weighted security concern.\n`
+    + `- **Risk Level:** Bucketed classification derived from score (Critical/High/Medium/Low).\n`
+    + `- **Policy Precedence:** Resolution rule where blocklist overrides allowlist in conflicts.\n`
+    + `- **Staleness:** Indicator that cached or external intelligence may be out of date and should be refreshed.\n\n`
+    + `## 8) Flow Summary\n`
+    + `Discover -> Analyze -> Enrich -> Govern (cache/suppressions) -> Score -> Enforce policy -> Report\n`;
 
   const panelTitle = 'How BEYLIM VSC Scanner Works';
   const explainerPanel = vscode.window.createWebviewPanel(
@@ -2103,7 +2226,7 @@ async function showScanModelExplanation(): Promise<void> {
 
   explainerPanel.webview.html = buildHtmlPanelDocument(
     panelTitle,
-    'Overview of scanner coverage, governance posture, and operating model.',
+    'Scanning logic, accuracy controls, and trust model for BEYLIM VSC Scanner.',
     markdownToHtmlBlocks(content)
   );
 }

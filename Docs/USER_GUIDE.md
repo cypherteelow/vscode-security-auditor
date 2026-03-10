@@ -3,7 +3,7 @@
 ## Table of Contents
 
 1. [Getting Started](#getting-started)
-2. [What Changed in 0.3.0](#what-changed-in-030)
+2. [What Changed in 0.3.4](#what-changed-in-034)
 3. [0.3 Feature Playbooks](#03-feature-playbooks)
 4. [Basic Usage](#basic-usage)
 5. [Understanding Results](#understanding-results)
@@ -36,19 +36,29 @@ To perform your first manual scan:
 3. Press Enter
 4. Wait for the scan to complete
 
-## What Changed in 0.3.0
+## What Changed in 0.3.4
 
-This release adds major reliability, governance, and reporting improvements:
+This release focuses on report clarity, explainability, and operator control:
 
-- **Branding + command surface refresh** under BEYLIM VSC Scanner
-- **Scan completion reliability** with stale-lock recovery and non-blocking policy popups
-- **On-demand extension details scanning** if a selected extension was not already cached
-- **Explainable risk scoring** with contribution breakdown by finding type
-- **Trend view** for risk movement and distribution deltas
-- **Timed false-positive suppression** with expiration windows
-- **Policy conflict guardrails** and explicit blocklist precedence
-- **Incremental scan cache** controls for large extension sets
-- **Stale result indicators** in tree/dashboard flows
+- **Cross-section count clarity**
+  - Added side-by-side comparison blocks that distinguish extension risk-level counts from finding severity counts.
+  - Added explicit section labels for all-findings totals vs filtered/detail subsets.
+- **Extension breakdown scope hardening**
+  - Extension breakdown reports now explicitly declare extension-only scope.
+  - Summary and detailed sections use consistent extension-scoped wording.
+- **Detailed finding type visibility**
+  - Detailed findings now include explicit finding type labels in JSON, Markdown, and HTML outputs.
+- **Detailed findings filtering**
+  - Added `securityAuditor.reportDetailedFindingTypes` to control which finding types appear in detailed report sections.
+  - Summary totals remain intentionally unfiltered.
+- **Risk weighting controls**
+  - Added `securityAuditor.findingTypeWeights` for configurable type importance in score calculation.
+  - Recommended baseline defaults are now built in:
+    - CVE `1.6`, Vulnerability `1.2`, Over-Privileged `0.75`, Reputation `0.5`, Behavioral `1.3`.
+- **How Scanning Works deep dive expansion**
+  - The in-product explainer now includes pipeline internals, score interpretation, active settings context, and glossary content.
+- **Settings verification evidence alignment**
+  - Verification and telemetry language remain aligned to NVD-first with OSV corroboration behavior.
 
 ## 0.3 Feature Playbooks
 
@@ -187,6 +197,11 @@ Access all commands via Command Palette (`Ctrl+Shift+P`):
 - Detailed extension-level report panel/export
 - Includes findings and explainable score breakdown
 
+**13. How Scanning Works**
+- Opens a deep-dive explainer panel
+- Covers scan pipeline, score math, section-scope differences, and glossary
+- Shows active detailed-finding filters and type-weight settings
+
 ## Understanding Results
 
 ### Risk Levels
@@ -266,6 +281,26 @@ Each finding includes:
 - Could be legitimate (e.g., encoding images) or hiding malicious code
 - Found in 3 places in the extension.js file
 - 70% confidence this is worth investigating
+
+### How Scanning Works (Deep Dive)
+
+Run command: `BEYLIM VSC Scanner: How Scanning Works`
+
+The deep dive explains:
+- End-to-end pipeline (discover -> analyze -> enrich -> score -> policy -> report)
+- Why top summary counts can differ from detailed tables
+- How finding-type weights influence the final risk score
+- How detailed-finding report filters work
+- A complete glossary of core scanner terms
+
+### Why Some Numbers Can Differ
+
+Different report areas can intentionally use different scopes:
+- **Extension risk level counts**: number of extensions in each risk bucket.
+- **Finding severity counts**: number of findings by severity.
+- **Detailed findings tables**: findings shown after applying `securityAuditor.reportDetailedFindingTypes`.
+
+This is expected behavior, not inconsistent math.
 
 ## Managing Extensions
 
@@ -414,6 +449,35 @@ When you find a high-risk extension:
 - Stores time-limited suppression rules for findings
 - Expired rules are automatically cleaned
 
+#### Detailed Findings Type Filter
+```json
+"securityAuditor.reportDetailedFindingTypes": [
+  "cve",
+  "vulnerability",
+  "over-privileged",
+  "reputation",
+  "behavioral"
+]
+```
+- Controls what appears in detailed findings sections in report outputs
+- Summary totals remain unfiltered to preserve full scan context
+
+#### Finding Type Weights (Recommended Baseline)
+```json
+"securityAuditor.findingTypeWeights": {
+  "cve": 1.6,
+  "vulnerability": 1.2,
+  "overPrivileged": 0.75,
+  "reputation": 0.5,
+  "behavioral": 1.3
+}
+```
+- **CVE 1.6**: strongest weight for externally tracked known vulnerability evidence
+- **Behavioral 1.3**: high emphasis for suspicious runtime/malicious-pattern signals
+- **Vulnerability 1.2**: strong technical weakness signal without CVE requirement
+- **Over-Privileged 0.75**: important least-privilege signal with context-dependent legitimacy
+- **Reputation 0.5**: supporting context, intentionally lower than hard technical evidence
+
 ### Complete Configuration Example
 
 ```json
@@ -424,6 +488,20 @@ When you find a high-risk extension:
   "securityAuditor.enableRuntimeMonitoring": true,
   "securityAuditor.enableAIMonitoring": true,
   "securityAuditor.alertOnHighRisk": true,
+  "securityAuditor.findingTypeWeights": {
+    "cve": 1.6,
+    "vulnerability": 1.2,
+    "overPrivileged": 0.75,
+    "reputation": 0.5,
+    "behavioral": 1.3
+  },
+  "securityAuditor.reportDetailedFindingTypes": [
+    "cve",
+    "vulnerability",
+    "over-privileged",
+    "reputation",
+    "behavioral"
+  ],
   "securityAuditor.allowedExtensions": [
     "ms-vscode.cpptools",
     "ms-python.python",
