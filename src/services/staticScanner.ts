@@ -710,20 +710,26 @@ export class StaticScannerService {
     }
 
     const githubSignal = signals.find(signal => signal.source === 'github');
+    const marketSignal = signals.find(signal => signal.source === 'vscode-marketplace');
+
     if (githubSignal) {
       if (githubSignal.repositoryFound === false) {
-        findings.push({
-          id: 'REP_003',
-          severity: Severity.INFO,
-          category: FindingCategory.REPUTATION,
-          findingType: FindingType.REPUTATION,
-          title: 'No public GitHub repository metadata',
-          description: 'GitHub repository could not be validated from extension metadata.',
-          evidence: githubSignal.summary,
-          recommendation: 'Rely on marketplace and code-level findings for this extension.',
-          confidence: 0.55
-        });
+        // Only report GitHub as an issue if it looks like a parsing/lookup problem, not just missing URL
+        if (githubSignal.repositoryUrl && githubSignal.summary && githubSignal.summary.includes('lookup')) {
+          findings.push({
+            id: 'REP_003',
+            severity: Severity.INFO,
+            category: FindingCategory.REPUTATION,
+            findingType: FindingType.REPUTATION,
+            title: 'GitHub repository lookup unavailable',
+            description: 'GitHub repository could not be fetched or validated. This may be due to API limits, network issues, invalid URL format, or a deleted/private repository.',
+            evidence: 'URL: ' + (githubSignal.repositoryUrl || '(not found)') + ' | Status: ' + githubSignal.summary,
+            recommendation: 'Check if GitHub link in package.json is correct. Format should be: https://github.com/owner/repo' + (marketSignal?.marketplaceFound ? '. Marketplace data is available as alternative trust signal.' : '.'),
+            confidence: 0.45
+          });
+        }
       } else {
+        // GitHub repo successfully validated
         const stars = githubSignal.stars || 0;
         const openIssues = githubSignal.openIssues || 0;
 
@@ -734,24 +740,39 @@ export class StaticScannerService {
             category: FindingCategory.REPUTATION,
             findingType: FindingType.REPUTATION,
             title: 'Repository archived',
-            description: 'The linked GitHub repository is archived and may no longer receive security fixes.',
-            evidence: `GitHub repo ${githubSignal.repositoryUrl} is archived`,
+            description: 'The linked GitHub repository is archived and may no longer receive security fixes or updates.',
+            evidence: 'GitHub: ' + githubSignal.repositoryUrl + ' (archived) | Stars: ' + stars.toLocaleString() + ' | Open issues: ' + openIssues,
             recommendation: 'Review maintenance status and prefer actively maintained alternatives.',
-            confidence: 0.8
+            confidence: 0.85
           });
         }
 
-        if (stars < 10 && openIssues > 50) {
+        if (!githubSignal.archived && stars < 10 && openIssues > 50) {
           findings.push({
             id: 'REP_005',
             severity: Severity.LOW,
             category: FindingCategory.REPUTATION,
             findingType: FindingType.REPUTATION,
-            title: 'Weak repository trust signal',
-            description: 'Repository activity and adoption signal are relatively weak.',
-            evidence: `stars=${stars}, openIssues=${openIssues}`,
-            recommendation: 'Treat as cautionary context; combine with scanner findings before trust decisions.',
-            confidence: 0.65
+            title: 'Weak GitHub repository trust signal',
+            description: 'Repository shows low adoption (few stars) combined with high maintenance burden (many open issues).',
+            evidence: 'GitHub: ' + githubSignal.repositoryUrl + ' | Stars: ' + stars.toLocaleString() + ' | Open issues: ' + openIssues,
+            recommendation: 'Treat as cautionary context; combine with marketplace signals and code-level findings.',
+            confidence: 0.72
+          });
+        }
+
+        // Positive GitHub signal for well-maintained repos
+        if (!githubSignal.archived && stars >= 100 && openIssues < 50) {
+          findings.push({
+            id: 'REP_010',
+            severity: Severity.INFO,
+            category: FindingCategory.REPUTATION,
+            findingType: FindingType.REPUTATION,
+            title: 'Strong GitHub repository trust signal',
+            description: 'Repository shows good adoption and active maintenance.',
+            evidence: 'GitHub: ' + githubSignal.repositoryUrl + ' | Stars: ' + stars.toLocaleString() + ' | Open issues: ' + openIssues,
+            recommendation: 'Positive indicator of active, community-supported development.',
+            confidence: 0.8
           });
         }
       }
@@ -778,7 +799,7 @@ export class StaticScannerService {
         repositoryFound: false,
         repositoryUrl: repoUrl,
         sentiment: 'unknown',
-        summary: 'Repository URL is not a supported GitHub repo format.'
+        summary: 'Repository URL format is not recognized as a valid GitHub repository.'
       };
     }
 
@@ -794,12 +815,23 @@ export class StaticScannerService {
       });
 
       if (!response.ok) {
+        let errorDetail = '';
+        if (response.status === 404) {
+          errorDetail = 'Repository not found (404). Verify the URL is correct or repository may be private/deleted.';
+        } else if (response.status === 403) {
+          errorDetail = 'GitHub API rate limit exceeded (403). Please try again later.';
+        } else if (response.status === 422) {
+          errorDetail = 'Invalid repository path (422). Parsed as: ' + owner + '/' + repo;
+        } else {
+          errorDetail = 'HTTP Error ' + response.status;
+        }
+
         return {
           source: 'github',
           repositoryFound: false,
           repositoryUrl: repoUrl,
           sentiment: 'unknown',
-          summary: 'GitHub API lookup failed for repository metadata.'
+          summary: 'GitHub lookup failed: ' + errorDetail
         };
       }
 
@@ -823,15 +855,16 @@ export class StaticScannerService {
         openIssues,
         archived,
         sentiment,
-        summary: `GitHub stars: ${stars.toLocaleString()}, open issues: ${openIssues}, archived: ${archived ? 'yes' : 'no'}.`
+        summary: 'GitHub: Stars=' + stars.toLocaleString() + ', Open issues=' + openIssues + ', Archived=' + (archived ? 'yes' : 'no')
       };
-    } catch {
+    } catch (error: any) {
+      const errorMsg = error?.message || 'unknown error';
       return {
         source: 'github',
         repositoryFound: false,
         repositoryUrl: repoUrl,
         sentiment: 'unknown',
-        summary: 'GitHub lookup unavailable (network/API error).' 
+        summary: 'GitHub lookup unavailable: ' + errorMsg
       };
     }
   }
@@ -846,6 +879,20 @@ export class StaticScannerService {
       return repository.url;
     }
 
+    // Check for repository.repository field (some npm packages use this)
+    if (repository && typeof repository.repo === 'string') {
+      return repository.repo;
+    }
+
+    // Check bugs.url for GitHub issues link
+    const bugs = packageJSON?.bugs;
+    if (typeof bugs === 'string' && bugs.toLowerCase().includes('github.com')) {
+      return bugs;
+    }
+    if (bugs && typeof bugs.url === 'string' && bugs.url.toLowerCase().includes('github.com')) {
+      return bugs.url;
+    }
+
     const homepage = packageJSON?.homepage;
     if (typeof homepage === 'string' && homepage.toLowerCase().includes('github.com')) {
       return homepage;
@@ -855,20 +902,35 @@ export class StaticScannerService {
   }
 
   private parseGitHubOwnerRepo(repoUrl: string): { owner: string; repo: string } | undefined {
-    const cleaned = repoUrl
-      .replace(/^git\+/, '')
-      .replace(/^git@github\.com:/i, 'https://github.com/')
-      .replace(/\.git$/i, '');
+    let normalized = repoUrl
+      .replace(/^git\+https?:\/\//, 'https://')
+      .replace(/^git\+ssh:\/\//, '')
+      .replace(/\.git$/, '');
 
-    const match = cleaned.match(/github\.com\/(?<owner>[^/]+)\/(?<repo>[^/#?]+)/i);
-    if (!match?.groups?.owner || !match.groups.repo) {
+    // Handle git@ SSH format: git@github.com:owner/repo.git
+    if (normalized.startsWith('git@github.com:')) {
+      normalized = normalized.replace(/^git@github\.com:/, 'https://github.com/');
+    }
+
+    // Handle git@ SSH format: git@github.com/owner/repo
+    if (normalized.startsWith('git@github.com/')) {
+      normalized = normalized.replace(/^git@github\.com\//, 'https://github.com/');
+    }
+
+    // Extract owner/repo from URL
+    const match = normalized.match(/github\.com[:/]([^/]+)\/([^/#?]+)/i);
+    if (!match || !match[1] || !match[2]) {
       return undefined;
     }
 
-    return {
-      owner: match.groups.owner,
-      repo: match.groups.repo
-    };
+    const owner = match[1]?.toLowerCase() ?? undefined;
+    const repo = match[2]?.toLowerCase() ?? undefined;
+
+    if (!owner || !repo) {
+      return undefined;
+    }
+
+    return { owner, repo };
   }
 
   private async fetchMarketplaceReputation(extensionInfo: ExtensionInfo): Promise<CommunityReputation> {
