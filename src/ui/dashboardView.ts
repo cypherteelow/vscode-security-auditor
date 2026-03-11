@@ -42,8 +42,7 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
     this.view = webviewView;
 
     webviewView.webview.options = {
-      enableScripts: true,
-      localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'media')]
+      enableScripts: true
     };
 
     webviewView.webview.onDidReceiveMessage((message: DashboardMessage) => {
@@ -231,12 +230,11 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
 
     const historyHtml = this.renderReportHistory(reportHistory);
     const lastScanLabel = this.getLastScanLabel();
-    const logoUri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'media', 'Beylim SVG logo.png'));
     webview.html = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'; img-src ${webview.cspSource};">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${webview.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}';">
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Security Dashboard</title>
   <style>
@@ -313,16 +311,6 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
     .hero {
       padding: 14px;
       position: relative;
-      text-align: center;
-    }
-
-    .hero-logo {
-      display: block;
-      width: 64px;
-      height: 64px;
-      margin: 0 auto 10px;
-      border-radius: 14px;
-      object-fit: contain;
     }
 
     .hero::after {
@@ -777,7 +765,6 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
 <body>
   <div class="dashboard-shell">
     <section class="hero reveal" style="--delay: 0ms;">
-      <img class="hero-logo" src="${logoUri}" alt="BEYLIM Logo" />
       <div class="eyebrow">Security Operations Console</div>
       <h1>BEYLIM VSC Scanner</h1>
       <div class="hero-copy">

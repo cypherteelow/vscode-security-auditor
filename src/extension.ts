@@ -2250,7 +2250,11 @@ function buildExtensionDetailDocument(
 
   let findingsHtml = '';
   for (const type of findingTypeOrder) {
-    const typeFindings = scanResult.findings.filter(f => resolveFindingType(f) === type);
+    const typeFindings = scanResult.findings.filter(f => resolveFindingType(f) === type)
+      .sort((a, b) => {
+        const order: Record<string, number> = { critical: 0, high: 1, medium: 2, low: 3, info: 4 };
+        return (order[String(a.severity).toLowerCase()] ?? 5) - (order[String(b.severity).toLowerCase()] ?? 5);
+      });
     if (typeFindings.length === 0) { continue; }
 
     let cardsHtml = '';

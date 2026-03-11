@@ -2818,7 +2818,8 @@ export class ReportGeneratorService {
   }
 
   private filterFindingsByDetailedType(findings: SecurityFinding[], filter: Set<FindingType>): SecurityFinding[] {
-    return findings.filter(finding => filter.has(resolveFindingType(finding)));
+    return findings.filter(finding => filter.has(resolveFindingType(finding)))
+      .sort((a, b) => this.severityRank(a.severity) - this.severityRank(b.severity));
   }
 
   private filterCveRowsByDetailedType<T>(rows: T[], filter: Set<FindingType>): T[] {
@@ -2923,6 +2924,7 @@ export class ReportGeneratorService {
   private collectCveRows(findings: SecurityFinding[]): CveDetailRow[] {
     return findings
       .filter(finding => finding.findingType === 'cve' || !!finding.cveId || this.extractCveId(finding) !== undefined)
+      .sort((a, b) => this.severityRank(a.severity) - this.severityRank(b.severity))
       .map(finding => {
         const cveId = finding.cveId || this.extractCveId(finding) || 'CVE-UNKNOWN';
         const source = this.getCveSource(finding);
@@ -2959,6 +2961,7 @@ export class ReportGeneratorService {
         const text = `${finding.title} ${finding.description} ${finding.category}`.toLowerCase();
         return text.includes('over-privileged');
       })
+      .sort((a, b) => this.severityRank(a.severity) - this.severityRank(b.severity))
       .map(finding => ({
         severity: finding.severity,
         title: finding.title,
@@ -2981,7 +2984,7 @@ export class ReportGeneratorService {
       }
     }
 
-    return rows;
+    return rows.sort((a, b) => this.severityRank(a.severity) - this.severityRank(b.severity));
   }
 
   private collectOverPrivilegedRowsFromScanResults(scanResults: ScanResult[]): ExtensionOverPrivilegedDetailRow[] {
@@ -2997,7 +3000,7 @@ export class ReportGeneratorService {
       }
     }
 
-    return rows;
+    return rows.sort((a, b) => this.severityRank(a.severity) - this.severityRank(b.severity));
   }
 
   private extractCveId(finding: SecurityFinding): string | undefined {
@@ -3012,6 +3015,17 @@ export class ReportGeneratorService {
     }
 
     return undefined;
+  }
+
+  private severityRank(severity: string): number {
+    switch ((severity || '').toLowerCase()) {
+      case 'critical': return 0;
+      case 'high': return 1;
+      case 'medium': return 2;
+      case 'low': return 3;
+      case 'info': return 4;
+      default: return 5;
+    }
   }
 
   private getCveSource(finding: SecurityFinding): 'OSV' | 'NVD' {
