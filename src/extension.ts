@@ -2136,6 +2136,59 @@ function buildExtensionDetailDocument(
   const riskColor = riskColorMap[scanResult.riskLevel] || '#5c7386';
   const riskLabel = String(scanResult.riskLevel).toUpperCase();
 
+  // Short recommendation sentence for risk banner
+  const recommendation = actions.length > 0 ? actions[0] : '';
+
+  // Build score analysis panel from structured data
+  const rb = scanResult.riskBreakdown;
+  let scoreAnalysisHtml = '';
+  if (rb) {
+    const typeRows = [
+      { name: 'CVE', value: rb.typeContributions.cve },
+      { name: 'Vulnerability', value: rb.typeContributions.vulnerability },
+      { name: 'Over-Privileged', value: rb.typeContributions.overPrivileged },
+      { name: 'Behavioral', value: rb.typeContributions.behavioral },
+      { name: 'Reputation', value: rb.typeContributions.reputation }
+    ].sort((a, b) => b.value - a.value);
+
+    const maxContrib = typeRows[0]?.value || 1;
+
+    let typeBarHtml = '';
+    for (const row of typeRows) {
+      const pct = maxContrib > 0 ? Math.round((row.value / maxContrib) * 100) : 0;
+      typeBarHtml += '<div class="contrib-row">'
+        + '<span class="contrib-name">' + e(row.name) + '</span>'
+        + '<div class="contrib-track"><div class="contrib-fill" style="width:' + pct + '%;background:' + riskColor + '"></div></div>'
+        + '<span class="contrib-val">' + row.value.toFixed(1) + '</span>'
+        + '</div>';
+    }
+
+    scoreAnalysisHtml = '<section class="detail-panel">'
+      + '<div class="panel-label">Score Analysis</div>'
+      + '<div class="score-grid">'
+      + '<div class="score-col">'
+      + '<div class="panel-sub">Calculation</div>'
+      + '<table class="mini-table">'
+      + '<tr><td>Weighted findings sum</td><td><strong>' + rb.weightedFindingScore.toFixed(1) + '</strong></td></tr>'
+      + '<tr><td>Characteristics multiplier</td><td>&times;' + rb.characteristicsMultiplier + '</td></tr>'
+      + '<tr><td>Category bonus</td><td>+' + rb.categoryBonus + '</td></tr>'
+      + '<tr><td>Raw score (before clamp)</td><td>' + rb.preNormalizationScore.toFixed(1) + '</td></tr>'
+      + '<tr><td>Final score</td><td><strong>' + scanResult.riskScore + ' / 100</strong></td></tr>'
+      + '</table>'
+      + '</div>'
+      + '<div class="score-col">'
+      + '<div class="panel-sub">Type Contributions</div>'
+      + typeBarHtml
+      + '</div>'
+      + '</div>';
+
+    if (trustAssessment.trusted) {
+      scoreAnalysisHtml += '<div class="trust-note">Trusted vendor factor applied &mdash; ' + e(trustAssessment.reason) + '</div>';
+    }
+
+    scoreAnalysisHtml += '</section>';
+  }
+
   // Build community signals HTML
   const communitySignals = extensionInfo.communitySignals || (extensionInfo.communityReputation ? [extensionInfo.communityReputation] : []);
   let signalsHtml = '';
@@ -2371,6 +2424,21 @@ function buildExtensionDetailDocument(
     + '.sev-medium{background:var(--medium);}\n'
     + '.sev-low{background:var(--low);}\n'
     + '.sev-info{background:var(--info);}\n'
+    // Score analysis panel
+    + '.score-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;}\n'
+    + '@media(max-width:640px){.score-grid{grid-template-columns:1fr;}}\n'
+    + '.score-col{display:flex;flex-direction:column;gap:6px;}\n'
+    + '.panel-sub{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:var(--ink-500);margin-bottom:2px;}\n'
+    + '.mini-table{width:100%;border-collapse:collapse;font-size:13px;}\n'
+    + '.mini-table td{padding:4px 6px;border-bottom:1px solid var(--line);color:var(--ink-700);}\n'
+    + '.mini-table td:last-child{text-align:right;white-space:nowrap;}\n'
+    + '.mini-table tr:last-child td{border-bottom:none;}\n'
+    + '.contrib-row{display:flex;align-items:center;gap:8px;margin-bottom:4px;}\n'
+    + '.contrib-name{font-size:12px;font-weight:600;color:var(--ink-900);min-width:100px;}\n'
+    + '.contrib-track{flex:1;height:8px;background:var(--line);border-radius:4px;overflow:hidden;}\n'
+    + '.contrib-fill{height:100%;border-radius:4px;transition:width 0.3s;}\n'
+    + '.contrib-val{font-size:12px;font-weight:700;color:var(--ink-700);min-width:48px;text-align:right;}\n'
+    + '.trust-note{font-size:12px;color:var(--ink-500);margin-top:10px;padding:6px 10px;border-left:3px solid var(--accent-a);background:rgba(31,131,214,0.04);border-radius:0 var(--radius-sm) var(--radius-sm) 0;}\n'
     // Finding cards
     + '.finding-group{display:grid;gap:10px;}\n'
     + '.finding-card{border:1px solid var(--line);border-radius:var(--radius-md);padding:14px 16px;background:#fbfdff;}\n'
@@ -2411,7 +2479,7 @@ function buildExtensionDetailDocument(
     + '<div class="risk-ring" style="background:' + riskColor + '">' + scanResult.riskScore + '</div>\n'
     + '<div class="risk-info">\n'
     + '<div class="risk-label" style="color:' + riskColor + '">' + riskLabel + ' RISK</div>\n'
-    + '<div class="risk-explain">' + e(explanation) + '</div>\n'
+    + (recommendation ? '<div class="risk-explain">' + e(recommendation) + '</div>\n' : '')
     + '<div class="sev-bar">'
     + (sevCounts.critical > 0 ? '<span class="sev-chip sev-chip-critical">' + sevCounts.critical + ' Critical</span>' : '')
     + (sevCounts.high > 0 ? '<span class="sev-chip sev-chip-high">' + sevCounts.high + ' High</span>' : '')
@@ -2421,6 +2489,9 @@ function buildExtensionDetailDocument(
     + '</div>\n'
     + '</div>\n'
     + '</section>\n'
+
+    // ── Score Analysis ──
+    + scoreAnalysisHtml
 
     // ── Policy & Actions ──
     + '<section class="detail-panel">\n'
