@@ -1,5 +1,12 @@
 # Development Guide - BEYLIM VSC Scanner
 
+## 0.3.4 Developer Update
+
+- `src/extension.ts`: New `buildExtensionDetailDocument()` function generates a complete custom HTML technical breakdown for the extension detail webview (risk ring, severity chips, community intelligence cards, finding groups). The old markdown-based content generation was removed.
+- `src/ui/dashboardView.ts`: Added `localResourceRoots` for the `media/` folder and renders the extension logo via `asWebviewUri` in the dashboard hero section.
+- `src/services/riskAnalyzer.ts`: `extractGitHubUrl()` now normalises URLs (strips `.git`, trailing slashes) and validates against a strict `github.com/:owner/:repo` pattern before API calls. Invalid URLs produce finding `REP_010`.
+- `package.json`: Extension icon updated to `media/Beylim SVG logo.png`.
+
 ## 0.3.0 Developer Update
 
 This version introduces several internal workflow and architecture changes that affect development and debugging:
@@ -70,11 +77,20 @@ BEYLIM VSC Scanner Extension/
 │   │   ├── runtimeMonitor.ts      # Runtime monitoring
 │   │   └── reportGenerator.ts     # Report generation
 │   ├── ui/
-│   │   └── securityTreeView.ts    # Tree view provider
+│   │   ├── commandPalette.ts        # Command palette helpers
+│   │   ├── dashboardView.ts         # Dashboard webview provider
+│   │   ├── securityTreeView.ts      # Tree view provider
+│   │   └── treeGrouping.ts          # Policy-aware grouping
 │   ├── utils/
-│   │   └── patterns.ts            # Detection patterns
-│   ├── extension.ts         # Main entry point
-│   └── types.ts             # TypeScript type definitions
+│   │   ├── findingType.ts           # Finding type utilities
+│   │   ├── http.ts                  # HTTP helpers
+│   │   ├── patterns.ts              # Detection patterns
+│   │   ├── suppressions.ts          # Timed suppression model
+│   │   └── trustProfiles.ts         # Trust profile definitions
+│   ├── tests/
+│   │   └── treeGrouping.test.ts     # Policy grouping tests
+│   ├── extension.ts                 # Main entry point
+│   └── types.ts                     # TypeScript type definitions
 ├── out/                     # Compiled JavaScript (generated)
 ├── node_modules/            # Dependencies (generated)
 ├── .eslintrc.json          # ESLint configuration
@@ -82,7 +98,11 @@ BEYLIM VSC Scanner Extension/
 ├── .vscodeignore           # Extension packaging exclusions
 ├── release-notes/          # Release documentation
 │   ├── CHANGELOG.md        # Version history
-│   └── BSA Release Notes V0.2.md
+│   ├── BSA Release Notes V0.2.md
+│   ├── BSA Release Notes V0.3.md
+│   ├── BSA Release Notes V0.3.1.md
+│   ├── BSA Release Notes V0.3.3.md
+│   └── BSA Release Notes V0.3.4.md  # Latest
 ├── package.json            # Extension manifest
 ├── README.md               # User documentation
 └── tsconfig.json           # TypeScript configuration
@@ -412,7 +432,7 @@ This creates a `.vsix` file that can be:
 ### Install Packaged Extension
 
 ```bash
-code --install-extension vscode-security-auditor-0.3.0.vsix
+code --install-extension vscode-security-auditor-0.3.4.vsix
 ```
 
 ## Common Issues

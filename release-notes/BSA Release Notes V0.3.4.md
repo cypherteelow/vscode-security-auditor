@@ -5,10 +5,15 @@ Version: 0.3.4
 
 ## Summary
 
-Version 0.3.4 focuses on reducing report interpretation ambiguity and improving operator control over what is shown in detailed findings and how risk is weighted.
+Version 0.3.4 delivers a redesigned Extension Detail view, improved GitHub repository validation, updated branding, report interpretation clarity, and operator-tunable scoring controls.
 
 This patch delivers:
 
+- redesigned Extension Detail view as a visual technical breakdown (cards, risk ring, severity chips, community intelligence)
+- robust GitHub repository URL parsing with HTTP-status-specific error messages
+- new REP_010 positive reputation finding for well-maintained repositories
+- centered Beylim SVG logo in the Dashboard hero section
+- extension icon updated to new Beylim SVG logo
 - explicit metric-scope clarity across report sections
 - configurable detailed-finding filtering by finding type
 - configurable risk weighting by finding type
@@ -26,7 +31,65 @@ Both are valid metrics, but they are not interchangeable. 0.3.4 makes this disti
 
 ## Detailed Changes
 
-### 1) Report Scope and Count Clarity
+### 1) Extension Detail View — Visual Technical Breakdown
+
+Problem:
+- Extension details opened as a flat markdown-converted report, inconsistent with the polished dashboard style.
+
+Change:
+- Replaced markdown-based detail panel with a fully custom HTML document.
+- New layout includes:
+	- **Hero header** with extension metadata grid (publisher, version, ID, built-in, trusted vendor, classification)
+	- **Risk ring** with numeric score, colored risk label, and severity chip bar
+	- **Policy & Recommended Actions** panel with action items
+	- **Community Intelligence** panel with side-by-side Marketplace and GitHub signal cards (table layout showing installs, ratings, stars, open issues, etc.)
+	- **Top Score Contributors** table with finding ID, type, severity badge, confidence, and weighted value
+	- **Grouped Finding Cards** per finding type (CVE, Vulnerability, Over-Privileged, Reputation, Behavioral) with severity badges, advisory links, evidence rows, and confidence indicators
+- Visual style matches the existing dashboard aesthetic (same color palette, border radii, shadow, typography).
+
+Result:
+- Extension detail view now looks and feels like a professional technical breakdown rather than a text report.
+
+### 2) GitHub Repository Validation Improvements
+
+Problem:
+- Scanner was finding GitHub links in extension metadata but then reporting "no repo found" due to URL parsing failures.
+- Generic error messages did not help operators diagnose real issues.
+
+Change:
+- Enhanced `extractGitHubRepoUrl` to check additional package.json fields:
+	- `repository.repo`
+	- `bugs` (string) and `bugs.url` (when containing github.com)
+	- `homepage` (existing, retained)
+- Improved `parseGitHubOwnerRepo` to handle:
+	- `git+https://` and `git+ssh://` prefixes
+	- SSH format `git@github.com:owner/repo`
+	- Lowercase normalization for owner/repo
+	- Proper `.git` suffix removal
+- Added HTTP-status-specific error messages in `fetchGitHubReputation`:
+	- 404: "Repository not found. Verify URL is correct or repository may be private/deleted."
+	- 403: "GitHub API rate limit exceeded."
+	- 422: "Invalid repository path. Parsed as: owner/repo"
+- REP_003 finding now only triggers on actual lookup failures (URL present but lookup failed), not when no GitHub URL exists.
+- Added new REP_010 positive finding for well-maintained repositories (100+ stars, <50 open issues).
+- Improved evidence formatting in REP_004 and REP_005 findings.
+
+Result:
+- GitHub links are now parsed correctly from a wider variety of URL formats.
+- Operators see actionable error messages instead of generic "no repo found" text.
+- Well-maintained repositories receive positive trust signals.
+
+### 3) Dashboard Logo and Branding
+
+Change:
+- Extension icon in `package.json` updated to `media/Beylim SVG logo.png`.
+- Dashboard hero section now displays the Beylim logo centered above the title.
+- Logo loaded via webview-safe `asWebviewUri` with proper `localResourceRoots` configuration.
+
+Result:
+- Consistent branding across marketplace listing, extension icon, and dashboard UI.
+
+### 4) Report Scope and Count Clarity
 
 Problem:
 - Reports could be interpreted as inconsistent when different sections used different counting scopes.
@@ -41,7 +104,7 @@ Change:
 Result:
 - Report consumers can quickly understand why values differ and which metric each section represents.
 
-### 2) Detailed Finding Type Labels in All Outputs
+### 5) Detailed Finding Type Labels in All Outputs
 
 Problem:
 - Detailed findings did not always make finding type explicit in every export format.
@@ -56,7 +119,7 @@ Change:
 Result:
 - Analysts can immediately classify findings without inferring type from title/category text.
 
-### 3) Detailed Findings Filter (Display Control)
+### 6) Detailed Findings Filter (Display Control)
 
 Problem:
 - Teams could not tailor detailed report sections to only the finding types they care about.
@@ -76,7 +139,7 @@ Change:
 Result:
 - Detailed tables can be narrowed to team priorities while preserving full-context summary metrics.
 
-### 4) Finding Type Weights (Scoring Control)
+### 7) Finding Type Weights (Scoring Control)
 
 Problem:
 - Scoring emphasis by finding type was fixed and not operator-tunable.
@@ -96,7 +159,7 @@ Change:
 Result:
 - Teams can tune score sensitivity by risk model preference while keeping explainability intact.
 
-### 5) How Scanning Works Deep Dive + Glossary
+### 8) How Scanning Works Deep Dive + Glossary
 
 Problem:
 - Existing explainer was useful but not deep enough for operators who need complete model interpretation.
@@ -112,7 +175,7 @@ Change:
 Result:
 - New and advanced users can self-serve interpretation and reduce onboarding friction.
 
-### 6) Documentation Synchronization
+### 9) Documentation Synchronization
 
 Updated documentation to reflect 0.3.4 behavior and settings:
 

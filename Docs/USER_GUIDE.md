@@ -38,8 +38,20 @@ To perform your first manual scan:
 
 ## What Changed in 0.3.4
 
-This release focuses on report clarity, explainability, and operator control:
+This release delivers a visual redesign of the Extension Detail view, improved GitHub repository validation, updated branding, and operator-tunable controls:
 
+- **Extension Detail view redesigned as a visual technical breakdown**
+  - Card-based layout with hero header, metadata grid, risk ring with numeric score, and severity chip bar.
+  - Community Intelligence panel with side-by-side Marketplace and GitHub signal cards (installs, ratings, stars, open issues, etc.).
+  - Top Score Contributors table showing finding ID, type, severity, confidence, and weighted value.
+  - Grouped Finding Cards per type (CVE, Vulnerability, Over-Privileged, Reputation, Behavioral) with severity badges, advisory links, evidence rows, and confidence indicators.
+- **Improved GitHub repository validation**
+  - Enhanced URL extraction from `repository`, `repository.repo`, `bugs.url`, and `homepage` fields in `package.json`.
+  - Robust URL parsing for `git+https://`, `git+ssh://`, `git@github.com:owner/repo` SSH formats, and standard HTTPS.
+  - HTTP-specific error messages: 404 (not found/private), 403 (rate limit), 422 (invalid path).
+  - New REP_010 positive finding for well-maintained repositories (100+ stars, <50 open issues).
+  - REP_003 now triggers only on actual lookup failures, not on missing GitHub URLs.
+- **Updated Beylim SVG logo** displayed centered in the Dashboard hero section.
 - **Cross-section count clarity**
   - Added side-by-side comparison blocks that distinguish extension risk-level counts from finding severity counts.
   - Added explicit section labels for all-findings totals vs filtered/detail subsets.
@@ -152,10 +164,14 @@ Access all commands via Command Palette (`Ctrl+Shift+P`):
 
 **5. View Extension Details**
 - Open Activity Bar -> **BEYLIM VSC Scanner** -> **Scan Results**
-- Click any extension row, or right-click and choose **View Extension Details (HTML)**
-- You can also run command: `BEYLIM VSC Scanner: View Extension Details (HTML)`
-- Shows detailed findings
-- Provides recommendations
+- Click any extension row, or right-click and choose **View Extension Details**
+- Opens a visual technical breakdown panel with:
+  - Risk ring showing numeric score and risk level
+  - Metadata grid (publisher, version, ID, trust status)
+  - Community Intelligence cards for Marketplace and GitHub
+  - Grouped finding cards with severity badges and evidence
+  - Top score-contributor table explaining risk drivers
+- Provides recommendations and policy context
 
 #### Management Commands
 

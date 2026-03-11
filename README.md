@@ -66,6 +66,18 @@ VS Code extensions operate with significant access to your workspace, files, cre
 
 ## 🆕 Version 0.3.4 Highlights
 
+- **Redesigned Extension Detail view** now renders as a visual technical breakdown instead of a flat report:
+  - Rich card-based layout with hero header, risk ring, severity chips, and metadata grid
+  - Community intelligence panel with side-by-side Marketplace and GitHub signal cards
+  - Grouped finding cards with severity badges, CVE advisory links, and confidence indicators
+  - Top score-contributor table with weighted values for risk-driver transparency
+- **Improved GitHub repository validation**:
+  - Enhanced URL extraction from `repository`, `repository.repo`, `bugs.url`, and `homepage` fields
+  - Robust URL parsing for `git+https://`, `git+ssh://`, `git@github.com:owner/repo` SSH, and standard HTTPS formats
+  - HTTP-specific error messages: 404 (not found/private), 403 (rate limit), 422 (invalid path)
+  - New REP_010 positive finding for well-maintained repos (100+ stars, <50 open issues)
+  - REP_003 now triggers only on actual lookup failures, not missing URLs
+- **Updated Beylim SVG logo** displayed centered in the Dashboard hero section
 - **Scope-safe reporting clarity** across full, executive, and extension reports:
   - side-by-side comparison of extension risk-level counts vs finding-severity counts
   - explicit labels for all-findings totals vs subset tables
@@ -159,7 +171,7 @@ Access all commands via Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`):
 - **BEYLIM VSC Scanner: Export Executive View** - Save one-page executive security summary as HTML/Markdown
 - **BEYLIM VSC Scanner: Export Extension Breakdown** - Save one extension's detailed report
 - **BEYLIM VSC Scanner: Refresh Extension List** - Refresh the extension list
-- **BEYLIM VSC Scanner: View Extension Details** - View detailed security analysis
+- **BEYLIM VSC Scanner: View Extension Details** - Open visual technical breakdown with risk ring, community intelligence, and grouped findings
 - **BEYLIM VSC Scanner: Block Extension** - Add extension to blocklist
 - **BEYLIM VSC Scanner: Allow Extension** - Add extension to allowlist
 - **BEYLIM VSC Scanner: Manage Allowlist** - View current allowlisted extensions and add/remove entries interactively
@@ -206,6 +218,7 @@ BEYLIM VSC Scanner classifies findings into five clear types:
 
 - **Live CVEs:** During each scan, dependency CVEs are checked with NVD as primary and OSV corroboration enabled by default.
 - **Community Signals:** During each scan, Marketplace and (optionally) GitHub metadata are refreshed.
+- **GitHub Repository Validation:** Extracts repository URLs from `repository`, `repository.repo`, `bugs.url`, and `homepage` fields in `package.json`. Supports `git+https://`, `git+ssh://`, `git@github.com:` SSH, and standard HTTPS URL formats. Reports specific HTTP errors (404 not found/private, 403 rate limit, 422 invalid path) instead of generic failure messages.
 - **Version Freshness:** Installed extension version is compared with latest Marketplace version when available.
 - **Built-in Extensions:** Some built-in VS Code components may not have Marketplace listings; this is expected.
 - **Important:** Community and popularity signals are supporting context, not proof of safety.

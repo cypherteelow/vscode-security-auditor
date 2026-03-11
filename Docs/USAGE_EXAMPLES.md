@@ -9,7 +9,42 @@ This document provides real-world scenarios and examples of using the BEYLIM VSC
 3. [Enterprise Scenarios](#enterprise-scenarios)
 4. [Incident Response](#incident-response)
 5. [Integration Examples](#integration-examples)
-6. [Version 0.3.0 Scenarios](#version-030-scenarios)
+6. [Version 0.3.4 Scenarios](#version-034-scenarios)
+7. [Version 0.3.0 Scenarios](#version-030-scenarios)
+
+## Version 0.3.4 Scenarios
+
+### Scenario: Visual Technical Breakdown of an Extension
+
+**Goal**: Inspect an extension's risk profile using the redesigned detail view.
+
+**Steps**:
+1. Run `BEYLIM VSC Scanner: Scan All Extensions` (or scan a single extension).
+2. In the BEYLIM VSC Scanner tree, click an extension to open its detail panel.
+3. The panel now displays a **visual technical breakdown** instead of a flat markdown report:
+   - **Hero section** — Extension name, publisher, version, and a metadata grid.
+   - **Risk ring** — Animated SVG ring colour-coded to the risk level with an explanation and severity chip bar.
+   - **Community Intelligence** — Side-by-side Marketplace and GitHub signal cards showing install count, rating, open issues, stars, and last push date.
+   - **Top Contributors table** — Weighted breakdown of which findings contribute most to the score.
+   - **Finding groups** — Cards grouped by finding type, each with severity badges, advisory links, and evidence rows.
+4. Use the advisory links to jump directly to CVE or GitHub advisory pages.
+
+**Outcome**: Engineers get a complete, at-a-glance technical profile without switching between reports.
+
+### Scenario: Validating GitHub Repository Signals
+
+**Goal**: Ensure the scanner correctly identifies and queries the GitHub repository for live community intelligence.
+
+**Steps**:
+1. Scan an extension that lists a `repository` URL in its `package.json`.
+2. Open the extension detail view.
+3. The **Community Intelligence** panel shows GitHub signals (stars, open issues, last push).
+4. If the URL is invalid or missing, you will see finding `REP_010` ("No valid GitHub repository found") in the findings list with diagnostic detail about why the URL was rejected.
+
+**What Changed in 0.3.4**:
+- GitHub URL extraction now strips `.git` suffixes and trailing slashes.
+- A strict `github.com/:owner/:repo` regex validates the URL before any API call.
+- Invalid or non-GitHub URLs produce `REP_010` instead of silent failures.
 
 ## Version 0.3.0 Scenarios
 

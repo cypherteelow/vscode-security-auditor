@@ -6,8 +6,12 @@ This VSCode extension project has been successfully created according to the hig
 
 ## 🆕 0.3.4 Incremental Delivery Summary
 
-Version 0.3.4 expands explainability and report/governance control:
+Version 0.3.4 delivers a visual Extension Detail redesign, improved GitHub repository validation, updated branding, and expanded operator controls:
 
+- **Extension Detail view redesigned** as a visual technical breakdown with card-based layout, risk ring, severity chips, community intelligence panel, and grouped finding cards.
+- **Improved GitHub repository validation** with enhanced URL extraction (`repository.repo`, `bugs.url`, `homepage`), robust URL parsing (git+, SSH, HTTPS), HTTP-specific error messages (404, 403, 422), and new REP_010 positive finding for well-maintained repos.
+- **Updated Beylim SVG logo** centered in the Dashboard hero section.
+- **Extension icon updated** to new Beylim SVG logo in `package.json`.
 - **Count-scope clarity improvements** in reports (extension risk levels vs finding severities).
 - **Detailed finding type labeling** added across JSON/Markdown/HTML outputs.
 - **Detailed findings filtering** through `securityAuditor.reportDetailedFindingTypes`.

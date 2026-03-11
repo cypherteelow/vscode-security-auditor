@@ -57,7 +57,7 @@ flowchart LR
 | Export Report | - | Save report to file |
 | Export Executive View | - | Save one-page executive summary |
 | Export Extension Breakdown | - | Save one extension breakdown report |
-| View Extension Details | Click in panel | See detailed findings |
+| View Extension Details | Click in panel | Open visual technical breakdown with risk ring, signals, and findings |
 | Block Extension | Right-click | Add to blocklist |
 | Allow Extension | Right-click | Add to allowlist |
 | Show Risk Trend View | - | Compare current scan to previous scan |

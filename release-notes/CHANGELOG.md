@@ -10,6 +10,12 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 ### Added
 
+- Redesigned Extension Detail view as a visual technical breakdown with card-based layout, risk ring, severity chips, community intelligence panel, and grouped finding cards.
+- Centered Beylim SVG logo in the Dashboard hero section with webview-safe resource loading.
+- REP_010 positive reputation finding for well-maintained GitHub repos (100+ stars, <50 open issues).
+- Enhanced GitHub URL extraction from `repository.repo`, `bugs.url`, and `homepage` fields in `package.json`.
+- Robust GitHub URL parsing for `git+https://`, `git+ssh://`, `git@github.com:owner/repo` SSH formats.
+- HTTP-status-specific error messages for GitHub API failures (404, 403, 422).
 - Detailed finding type labels across JSON/Markdown/HTML report outputs.
 - Report-level detailed findings filter setting: `securityAuditor.reportDetailedFindingTypes`.
 - Risk type weighting setting: `securityAuditor.findingTypeWeights` with recommended baseline defaults.
@@ -17,6 +23,9 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 ### Changed
 
+- Extension Detail view now opens a custom HTML document with visual panels instead of a markdown-converted report.
+- Extension icon updated to new Beylim SVG logo (`media/Beylim SVG logo.png`).
+- REP_003 now triggers only on actual lookup failures, not on missing GitHub URLs.
 - Default score weighting profile now uses a balanced baseline:
   - CVE `1.6`, Vulnerability `1.2`, Over-Privileged `0.75`, Reputation `0.5`, Behavioral `1.3`.
 - Report sections now explicitly distinguish extension risk-level counts from finding severity counts.
@@ -25,6 +34,8 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 ### Fixed
 
+- GitHub repository links no longer incorrectly report "no repo found" when the URL format is valid.
+- Improved GitHub API error handling with specific messages for rate limits, not-found, and invalid paths.
 - Reduced count-mismatch confusion by clarifying metric scope and section labels in report outputs.
 - Improved consistency between score explanations, report detail sections, and configuration semantics.
 

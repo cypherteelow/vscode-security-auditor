@@ -1101,134 +1101,7 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo, providedScanRe
   const trustAssessment = getTrustAssessment(extensionInfo);
   const topFindingContributions = riskAnalyzer.getTopFindingContributions(scanResult.findings, 3);
 
-  let content = `# Security Analysis: ${extensionDisplayName}\n\n`;
-  content += `**Publisher:** ${extensionInfo.publisher}\n`;
-  content += `**Version:** ${extensionInfo.version}\n`;
-  content += `**Extension ID:** ${extensionInfo.id}\n\n`;
-  content += `**Built-in VS Code Extension:** ${extensionInfo.isBuiltin ? 'Yes' : 'No'}\n`;
-  content += `**Trusted Vendor Profile:** ${trustAssessment.trusted ? 'Yes' : 'No'}\n`;
-  content += `**Vendor Classification:** ${trustAssessment.reason}\n\n`;
-
-  const communitySignals = extensionInfo.communitySignals || (extensionInfo.communityReputation ? [extensionInfo.communityReputation] : []);
-
-  if (communitySignals.length > 0) {
-    content += `## Community Reputation (Online)\n\n`;
-    for (const rep of communitySignals) {
-      const sourceLabel = rep.source === 'vscode-marketplace' ? 'VS Code Marketplace' : 'GitHub';
-      content += `### ${sourceLabel}\n`;
-      if (rep.source === 'vscode-marketplace') {
-        content += `- **Marketplace Found:** ${rep.marketplaceFound ? 'Yes' : 'No'}\n`;
-        if (rep.installedVersion) {
-          content += `- **Installed Version:** ${rep.installedVersion}\n`;
-        }
-        if (rep.latestVersion) {
-          content += `- **Latest Marketplace Version:** ${rep.latestVersion}\n`;
-        }
-        if (typeof rep.updateAvailable === 'boolean') {
-          content += `- **Update Available:** ${rep.updateAvailable ? 'Yes' : 'No'}\n`;
-        }
-      }
-      if (rep.source === 'github') {
-        content += `- **Repository Found:** ${rep.repositoryFound ? 'Yes' : 'No'}\n`;
-        if (rep.repositoryUrl) {
-          content += `- **Repository URL:** [${rep.repositoryUrl}](${rep.repositoryUrl})\n`;
-        }
-      }
-      if (typeof rep.installs === 'number') {
-        content += `- **Installs:** ${rep.installs.toLocaleString()}\n`;
-      }
-      if (typeof rep.averageRating === 'number') {
-        content += `- **Average Rating:** ${rep.averageRating.toFixed(2)}\n`;
-      }
-      if (typeof rep.ratingCount === 'number') {
-        content += `- **Rating Count:** ${rep.ratingCount}\n`;
-      }
-      if (typeof rep.stars === 'number') {
-        content += `- **Stars:** ${rep.stars.toLocaleString()}\n`;
-      }
-      if (typeof rep.openIssues === 'number') {
-        content += `- **Open Issues:** ${rep.openIssues}\n`;
-      }
-      if (typeof rep.archived === 'boolean') {
-        content += `- **Archived:** ${rep.archived ? 'Yes' : 'No'}\n`;
-      }
-      content += `- **Community Signal:** ${rep.sentiment}\n`;
-      content += `- **Summary:** ${rep.summary}\n\n`;
-    }
-  }
-  
-  content += `## ${policyRecommendation}\n\n`;
-  
-  content += `## Risk Assessment\n\n`;
-  content += explanation + '\n\n';
-  
-  if (actions.length > 0) {
-    content += `## Recommended Actions\n\n`;
-    for (const action of actions) {
-      content += `- ${action}\n`;
-    }
-    content += '\n';
-  }
-
-  if (scanResult.findings.length > 0) {
-    content += `## Detailed Findings by Type\n\n`;
-
-    const findingTypeOrder: FindingType[] = [
-      FindingType.CVE,
-      FindingType.VULNERABILITY,
-      FindingType.OVER_PRIVILEGED,
-      FindingType.REPUTATION,
-      FindingType.BEHAVIORAL
-    ];
-
-    const toFindingType = (finding: SecurityFinding): FindingType => resolveFindingType(finding);
-
-    const typeLabels: Record<FindingType, string> = {
-      [FindingType.CVE]: 'Known CVEs',
-      [FindingType.VULNERABILITY]: 'Vulnerabilities',
-      [FindingType.OVER_PRIVILEGED]: 'Over-Privileged Capabilities',
-      [FindingType.REPUTATION]: 'Community Reputation Signals',
-      [FindingType.BEHAVIORAL]: 'Behavioral / Suspicious Patterns'
-    };
-
-    const addFindings = (findings: SecurityFinding[]): void => {
-      for (const finding of findings) {
-        content += `#### ${finding.title}\n`;
-        content += `- **Category:** ${finding.category}\n`;
-        if (finding.cveId) {
-          content += `- **CVE:** ${finding.cveId}\n`;
-          if (finding.cveId.startsWith('CVE-')) {
-            content += `- **Advisory:** [NVD Entry](https://nvd.nist.gov/vuln/detail/${finding.cveId})\n`;
-          } else {
-            content += `- **Advisory:** [OSV Entry](https://osv.dev/vulnerability/${finding.cveId})\n`;
-          }
-        }
-        content += `- **Severity:** ${finding.severity}\n`;
-        content += `- **Description:** ${finding.description}\n`;
-        content += `- **Evidence:** ${finding.evidence}\n`;
-        content += `- **Recommendation:** ${finding.recommendation}\n`;
-        content += `- **Confidence:** ${(finding.confidence * 100).toFixed(0)}%\n`;
-        if (finding.location) {
-          content += `- **Location:** ${finding.location.file}`;
-          if (finding.location.line) {
-            content += `:${finding.location.line}`;
-          }
-          content += '\n';
-        }
-        content += '\n';
-      }
-    };
-
-    for (const type of findingTypeOrder) {
-      const typeFindings = scanResult.findings.filter(f => toFindingType(f) === type);
-      if (typeFindings.length > 0) {
-        content += `### ${typeLabels[type]} (${typeFindings.length})\n\n`;
-        addFindings(typeFindings);
-      }
-    }
-  }
-
-  const panelTitle = `Extension Details: ${extensionDisplayName}`;
+  const panelTitle = 'Extension Details: ' + extensionDisplayName;
   const detailsPanel = vscode.window.createWebviewPanel(
     'securityExtensionDetailView',
     panelTitle,
@@ -1239,13 +1112,15 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo, providedScanRe
     }
   );
 
-  const detailsBodyHtml = markdownToHtmlBlocks(content)
-    + renderTopFindingContributionsHtml(scanResult.riskLevel, topFindingContributions);
-
-  detailsPanel.webview.html = buildHtmlPanelDocument(
-    panelTitle,
-    'Technical analysis and security evidence for this extension.',
-    detailsBodyHtml
+  detailsPanel.webview.html = buildExtensionDetailDocument(
+    extensionInfo,
+    extensionDisplayName,
+    scanResult,
+    explanation,
+    actions,
+    policyRecommendation,
+    trustAssessment,
+    topFindingContributions
   );
 }
 
@@ -2229,6 +2104,344 @@ async function showScanModelExplanation(): Promise<void> {
     'Scanning logic, accuracy controls, and trust model for BEYLIM VSC Scanner.',
     markdownToHtmlBlocks(content)
   );
+}
+
+function buildExtensionDetailDocument(
+  extensionInfo: ExtensionInfo,
+  displayName: string,
+  scanResult: ScanResult,
+  explanation: string,
+  actions: string[],
+  policyRecommendation: string,
+  trustAssessment: { trusted: boolean; reason: string },
+  topContributions: Array<{
+    findingId: string;
+    title: string;
+    type: FindingType;
+    severity: string;
+    confidence: number;
+    weightedValue: number;
+  }>
+): string {
+  const e = escapeHtml;
+
+  // Risk level color mapping
+  const riskColorMap: Record<string, string> = {
+    safe: '#00a86b',
+    low: '#34b97b',
+    medium: '#e0a030',
+    high: '#e06030',
+    critical: '#d42020'
+  };
+  const riskColor = riskColorMap[scanResult.riskLevel] || '#5c7386';
+  const riskLabel = String(scanResult.riskLevel).toUpperCase();
+
+  // Build community signals HTML
+  const communitySignals = extensionInfo.communitySignals || (extensionInfo.communityReputation ? [extensionInfo.communityReputation] : []);
+  let signalsHtml = '';
+  for (const rep of communitySignals) {
+    const isMarketplace = rep.source === 'vscode-marketplace';
+    const sourceLabel = isMarketplace ? 'VS Code Marketplace' : 'GitHub';
+    const sourceIcon = isMarketplace ? '&#9733;' : '&#128279;';
+    let rows = '';
+
+    if (isMarketplace) {
+      rows += '<tr><td>Listed</td><td>' + (rep.marketplaceFound ? 'Yes' : 'No') + '</td></tr>';
+      if (rep.installedVersion) {
+        rows += '<tr><td>Installed</td><td>' + e(rep.installedVersion) + '</td></tr>';
+      }
+      if (rep.latestVersion) {
+        rows += '<tr><td>Latest</td><td>' + e(rep.latestVersion) + '</td></tr>';
+      }
+      if (typeof rep.updateAvailable === 'boolean') {
+        rows += '<tr><td>Update</td><td>' + (rep.updateAvailable ? '<span style="color:#e0a030">Available</span>' : 'Current') + '</td></tr>';
+      }
+      if (typeof rep.installs === 'number') {
+        rows += '<tr><td>Installs</td><td>' + rep.installs.toLocaleString() + '</td></tr>';
+      }
+      if (typeof rep.averageRating === 'number') {
+        rows += '<tr><td>Rating</td><td>' + rep.averageRating.toFixed(2) + (typeof rep.ratingCount === 'number' ? ' (' + rep.ratingCount + ' ratings)' : '') + '</td></tr>';
+      }
+    } else {
+      rows += '<tr><td>Repo Found</td><td>' + (rep.repositoryFound ? 'Yes' : 'No') + '</td></tr>';
+      if (rep.repositoryUrl) {
+        rows += '<tr><td>URL</td><td><a href="' + e(rep.repositoryUrl) + '">' + e(rep.repositoryUrl) + '</a></td></tr>';
+      }
+      if (typeof rep.stars === 'number') {
+        rows += '<tr><td>Stars</td><td>' + rep.stars.toLocaleString() + '</td></tr>';
+      }
+      if (typeof rep.openIssues === 'number') {
+        rows += '<tr><td>Open Issues</td><td>' + rep.openIssues + '</td></tr>';
+      }
+      if (typeof rep.archived === 'boolean') {
+        rows += '<tr><td>Archived</td><td>' + (rep.archived ? '<span style="color:#d42020">Yes</span>' : 'No') + '</td></tr>';
+      }
+    }
+
+    const sentimentColor = rep.sentiment === 'positive' ? '#00a86b' : rep.sentiment === 'caution' ? '#e06030' : '#5c7386';
+    rows += '<tr><td>Signal</td><td><span style="color:' + sentimentColor + ';font-weight:600">' + e(String(rep.sentiment)) + '</span></td></tr>';
+
+    signalsHtml += '<div class="signal-card">'
+      + '<div class="signal-header">' + sourceIcon + ' ' + e(sourceLabel) + '</div>'
+      + '<table class="signal-table">' + rows + '</table>'
+      + '<div class="signal-summary">' + e(rep.summary) + '</div>'
+      + '</div>';
+  }
+
+  // Build actions HTML
+  let actionsHtml = '';
+  if (actions.length > 0) {
+    actionsHtml = '<div class="actions-list">';
+    for (const action of actions) {
+      actionsHtml += '<div class="action-item">' + e(action) + '</div>';
+    }
+    actionsHtml += '</div>';
+  }
+
+  // Build top contributors table
+  let contributorsHtml = '';
+  if (topContributions.length > 0) {
+    const isHighRisk = scanResult.riskLevel === RiskLevel.HIGH || scanResult.riskLevel === RiskLevel.CRITICAL;
+    const heading = isHighRisk ? 'Primary Risk Drivers' : 'Top Score Contributors';
+    let rows = '';
+    for (let i = 0; i < topContributions.length; i++) {
+      const c = topContributions[i];
+      rows += '<tr>'
+        + '<td>' + (i + 1) + '</td>'
+        + '<td><code>' + e(c.findingId) + '</code></td>'
+        + '<td>' + e(c.title) + '</td>'
+        + '<td>' + e(toFindingTypeLabel(c.type)) + '</td>'
+        + '<td><span class="sev-badge sev-' + e(c.severity.toLowerCase()) + '">' + e(c.severity.toUpperCase()) + '</span></td>'
+        + '<td>' + Math.round(c.confidence * 100) + '%</td>'
+        + '<td><strong>' + c.weightedValue.toFixed(2) + '</strong></td>'
+        + '</tr>';
+    }
+    contributorsHtml = '<section class="detail-panel">'
+      + '<div class="panel-label">' + e(heading) + '</div>'
+      + '<div class="table-wrap"><table class="detail-table">'
+      + '<thead><tr><th>#</th><th>ID</th><th>Finding</th><th>Type</th><th>Severity</th><th>Confidence</th><th>Weight</th></tr></thead>'
+      + '<tbody>' + rows + '</tbody>'
+      + '</table></div>'
+      + '</section>';
+  }
+
+  // Build findings by type
+  const findingTypeOrder: FindingType[] = [
+    FindingType.CVE,
+    FindingType.VULNERABILITY,
+    FindingType.OVER_PRIVILEGED,
+    FindingType.REPUTATION,
+    FindingType.BEHAVIORAL
+  ];
+  const typeLabels: Record<FindingType, string> = {
+    [FindingType.CVE]: 'Known CVEs',
+    [FindingType.VULNERABILITY]: 'Vulnerabilities',
+    [FindingType.OVER_PRIVILEGED]: 'Over-Privileged Capabilities',
+    [FindingType.REPUTATION]: 'Community Reputation Signals',
+    [FindingType.BEHAVIORAL]: 'Behavioral / Suspicious Patterns'
+  };
+  const typeIcons: Record<FindingType, string> = {
+    [FindingType.CVE]: '&#128274;',
+    [FindingType.VULNERABILITY]: '&#9888;',
+    [FindingType.OVER_PRIVILEGED]: '&#128272;',
+    [FindingType.REPUTATION]: '&#127760;',
+    [FindingType.BEHAVIORAL]: '&#128065;'
+  };
+
+  let findingsHtml = '';
+  for (const type of findingTypeOrder) {
+    const typeFindings = scanResult.findings.filter(f => resolveFindingType(f) === type);
+    if (typeFindings.length === 0) { continue; }
+
+    let cardsHtml = '';
+    for (const finding of typeFindings) {
+      let metaHtml = '';
+      if (finding.cveId) {
+        const advisoryUrl = finding.cveId.startsWith('CVE-')
+          ? 'https://nvd.nist.gov/vuln/detail/' + encodeURIComponent(finding.cveId)
+          : 'https://osv.dev/vulnerability/' + encodeURIComponent(finding.cveId);
+        const advisoryLabel = finding.cveId.startsWith('CVE-') ? 'NVD' : 'OSV';
+        metaHtml += '<span class="finding-tag">' + e(finding.cveId) + '</span> '
+          + '<a class="advisory-link" href="' + advisoryUrl + '">' + advisoryLabel + ' Advisory &#8599;</a> ';
+      }
+      if (finding.location) {
+        let loc = finding.location.file;
+        if (finding.location.line) { loc += ':' + finding.location.line; }
+        metaHtml += '<span class="finding-tag loc-tag">' + e(loc) + '</span> ';
+      }
+
+      cardsHtml += '<div class="finding-card">'
+        + '<div class="finding-header">'
+        + '<span class="finding-title">' + e(finding.title) + '</span>'
+        + '<span class="sev-badge sev-' + e(String(finding.severity).toLowerCase()) + '">' + e(String(finding.severity).toUpperCase()) + '</span>'
+        + '</div>'
+        + (metaHtml ? '<div class="finding-meta">' + metaHtml + '</div>' : '')
+        + '<div class="finding-desc">' + e(finding.description) + '</div>'
+        + '<div class="finding-row"><span class="finding-label">Evidence</span><span class="finding-value">' + e(finding.evidence) + '</span></div>'
+        + '<div class="finding-row"><span class="finding-label">Recommendation</span><span class="finding-value">' + e(finding.recommendation) + '</span></div>'
+        + '<div class="finding-row"><span class="finding-label">Confidence</span><span class="finding-value">' + Math.round(finding.confidence * 100) + '%</span></div>'
+        + '<div class="finding-row"><span class="finding-label">Category</span><span class="finding-value">' + e(finding.category) + '</span></div>'
+        + '</div>';
+    }
+
+    findingsHtml += '<section class="detail-panel finding-group">'
+      + '<div class="panel-label">' + (typeIcons[type] || '') + ' ' + e(typeLabels[type]) + ' <span class="count-badge">' + typeFindings.length + '</span></div>'
+      + cardsHtml
+      + '</section>';
+  }
+
+  // Severity counts for the summary bar
+  const sevCounts = { critical: 0, high: 0, medium: 0, low: 0, info: 0 };
+  for (const f of scanResult.findings) {
+    const s = String(f.severity).toLowerCase();
+    if (s in sevCounts) { (sevCounts as any)[s]++; }
+  }
+
+  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n'
+    + '<meta charset="UTF-8">\n'
+    + '<meta name="viewport" content="width=device-width, initial-scale=1.0">\n'
+    + '<title>' + e('Extension Details: ' + displayName) + '</title>\n'
+    + '<style>\n'
+    + ':root{'
+    + '--ink-900:#10222f;--ink-700:#32495a;--ink-500:#5c7386;--ink-300:#a3b5c4;'
+    + '--line:#d8e0e8;--card:#ffffff;--bg-a:#f4f8fc;--bg-b:#edf4f7;'
+    + '--accent-a:#1f83d6;--accent-b:#00a86b;'
+    + '--critical:#d42020;--high:#e06030;--medium:#e0a030;--low:#34b97b;--info:#1f83d6;'
+    + '--shadow:0 10px 26px rgba(16,34,47,0.10);'
+    + '--radius-lg:14px;--radius-md:10px;--radius-sm:8px;'
+    + '}\n'
+    + '*{box-sizing:border-box;}\n'
+    + 'body{margin:0;background:radial-gradient(120% 90% at -10% -20%,rgba(31,131,214,0.18),transparent 65%),radial-gradient(120% 90% at 110% -10%,rgba(0,168,107,0.14),transparent 60%),linear-gradient(170deg,var(--bg-a),var(--bg-b));'
+    + 'color:var(--ink-900);font-family:"Segoe UI Variable Text","Trebuchet MS","Verdana",sans-serif;line-height:1.5;padding:18px;}\n'
+    + '.shell{max-width:1060px;margin:0 auto;display:grid;gap:14px;}\n'
+    // Hero header
+    + '.hero-detail{border:1px solid var(--line);border-radius:var(--radius-lg);background:linear-gradient(130deg,rgba(31,131,214,0.12),rgba(0,168,107,0.07),#fff 66%);box-shadow:var(--shadow);padding:22px 24px 18px;}\n'
+    + '.hero-eyebrow{margin:0;font-size:11px;letter-spacing:0.1em;text-transform:uppercase;color:var(--ink-500);font-weight:700;}\n'
+    + '.hero-title{margin:6px 0 4px;font-size:28px;line-height:1.15;font-family:"Bahnschrift","Segoe UI Semibold","Trebuchet MS",sans-serif;overflow-wrap:anywhere;}\n'
+    + '.hero-subtitle{margin:0 0 14px;font-size:13px;color:var(--ink-700);}\n'
+    // Meta grid in hero
+    + '.meta-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:10px;}\n'
+    + '.meta-item{display:flex;flex-direction:column;gap:1px;}\n'
+    + '.meta-key{font-size:10px;text-transform:uppercase;letter-spacing:0.08em;color:var(--ink-500);font-weight:700;}\n'
+    + '.meta-val{font-size:14px;color:var(--ink-900);font-weight:500;}\n'
+    // Risk banner
+    + '.risk-banner{display:flex;align-items:center;gap:14px;border:1px solid var(--line);border-radius:var(--radius-md);background:var(--card);box-shadow:var(--shadow);padding:16px 20px;}\n'
+    + '.risk-ring{width:56px;height:56px;border-radius:50%;display:flex;align-items:center;justify-content:center;font-size:20px;font-weight:800;color:#fff;flex-shrink:0;font-family:"Bahnschrift","Segoe UI Semibold",sans-serif;}\n'
+    + '.risk-info{flex:1;}\n'
+    + '.risk-label{font-size:18px;font-weight:700;font-family:"Bahnschrift","Segoe UI Semibold",sans-serif;}\n'
+    + '.risk-explain{font-size:13px;color:var(--ink-700);margin-top:2px;}\n'
+    // Severity bar
+    + '.sev-bar{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;}\n'
+    + '.sev-chip{font-size:11px;font-weight:700;padding:3px 10px;border-radius:20px;color:#fff;}\n'
+    + '.sev-chip-critical{background:var(--critical);}\n'
+    + '.sev-chip-high{background:var(--high);}\n'
+    + '.sev-chip-medium{background:var(--medium);}\n'
+    + '.sev-chip-low{background:var(--low);}\n'
+    + '.sev-chip-info{background:var(--info);}\n'
+    // Panels
+    + '.detail-panel{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--card);box-shadow:var(--shadow);padding:16px 20px;}\n'
+    + '.panel-label{font-size:15px;font-weight:700;font-family:"Bahnschrift","Segoe UI Semibold","Trebuchet MS",sans-serif;margin-bottom:10px;color:var(--ink-900);}\n'
+    // Signal cards
+    + '.signals-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;}\n'
+    + '.signal-card{border:1px solid var(--line);border-radius:var(--radius-md);padding:14px;background:#fbfdff;}\n'
+    + '.signal-header{font-weight:700;font-size:14px;margin-bottom:8px;color:var(--ink-900);}\n'
+    + '.signal-table{width:100%;border-collapse:collapse;font-size:13px;}\n'
+    + '.signal-table td{padding:3px 6px;border-bottom:1px solid var(--line);color:var(--ink-700);}\n'
+    + '.signal-table td:first-child{font-weight:600;color:var(--ink-900);width:110px;}\n'
+    + '.signal-table tr:last-child td{border-bottom:none;}\n'
+    + '.signal-summary{font-size:12px;color:var(--ink-500);margin-top:8px;font-style:italic;}\n'
+    // Policy + Actions
+    + '.policy-badge{display:inline-block;font-size:12px;font-weight:700;padding:4px 14px;border-radius:20px;border:1.5px solid var(--accent-a);color:var(--accent-a);background:rgba(31,131,214,0.06);}\n'
+    + '.actions-list{display:grid;gap:6px;}\n'
+    + '.action-item{font-size:13px;color:var(--ink-700);padding:6px 10px;border-left:3px solid var(--accent-b);background:rgba(0,168,107,0.04);border-radius:0 var(--radius-sm) var(--radius-sm) 0;}\n'
+    // Tables
+    + '.table-wrap{width:100%;overflow-x:auto;border:1px solid var(--line);border-radius:var(--radius-sm);background:#fbfdff;}\n'
+    + '.detail-table{width:100%;border-collapse:collapse;min-width:680px;}\n'
+    + '.detail-table th,.detail-table td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;font-size:12px;color:var(--ink-700);vertical-align:top;}\n'
+    + '.detail-table th{background:#f1f6fb;color:var(--ink-900);font-weight:700;position:sticky;top:0;}\n'
+    + '.detail-table tr:last-child td{border-bottom:none;}\n'
+    // Severity badges
+    + '.sev-badge{display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:12px;color:#fff;text-transform:uppercase;}\n'
+    + '.sev-critical{background:var(--critical);}\n'
+    + '.sev-high{background:var(--high);}\n'
+    + '.sev-medium{background:var(--medium);}\n'
+    + '.sev-low{background:var(--low);}\n'
+    + '.sev-info{background:var(--info);}\n'
+    // Finding cards
+    + '.finding-group{display:grid;gap:10px;}\n'
+    + '.finding-card{border:1px solid var(--line);border-radius:var(--radius-md);padding:14px 16px;background:#fbfdff;}\n'
+    + '.finding-header{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;}\n'
+    + '.finding-title{font-size:14px;font-weight:700;color:var(--ink-900);}\n'
+    + '.finding-meta{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px;}\n'
+    + '.finding-tag{font-size:11px;font-weight:600;padding:2px 8px;border-radius:6px;border:1px solid var(--line);background:var(--bg-a);color:var(--ink-700);}\n'
+    + '.loc-tag{font-family:"Cascadia Mono","Consolas","Courier New",monospace;font-size:10px;}\n'
+    + '.advisory-link{font-size:11px;color:var(--accent-a);font-weight:600;text-decoration:none;}\n'
+    + '.advisory-link:hover{text-decoration:underline;}\n'
+    + '.finding-desc{font-size:13px;color:var(--ink-700);margin-bottom:8px;}\n'
+    + '.finding-row{display:flex;gap:8px;font-size:12px;padding:3px 0;border-top:1px solid rgba(216,224,232,0.5);}\n'
+    + '.finding-label{font-weight:700;color:var(--ink-900);min-width:110px;flex-shrink:0;}\n'
+    + '.finding-value{color:var(--ink-700);overflow-wrap:anywhere;}\n'
+    + '.count-badge{display:inline-block;font-size:11px;font-weight:700;padding:1px 8px;border-radius:10px;background:var(--accent-a);color:#fff;vertical-align:middle;margin-left:6px;}\n'
+    + 'code{font-family:"Cascadia Mono","Consolas","Courier New",monospace;font-size:0.92em;border:1px solid var(--line);border-radius:6px;background:#f4f8fc;padding:1px 4px;}\n'
+    + 'a{color:var(--accent-a);text-decoration:none;}\n'
+    + 'a:hover{text-decoration:underline;}\n'
+    + '</style>\n</head>\n<body>\n<main class="shell">\n'
+
+    // ── Hero ──
+    + '<section class="hero-detail">\n'
+    + '<p class="hero-eyebrow">BEYLIM VSC Scanner &mdash; Extension Technical Breakdown</p>\n'
+    + '<h1 class="hero-title">' + e(displayName) + '</h1>\n'
+    + '<p class="hero-subtitle">Deep technical analysis and security evidence for this extension.</p>\n'
+    + '<div class="meta-grid">\n'
+    + '<div class="meta-item"><span class="meta-key">Publisher</span><span class="meta-val">' + e(extensionInfo.publisher) + '</span></div>\n'
+    + '<div class="meta-item"><span class="meta-key">Version</span><span class="meta-val">' + e(extensionInfo.version) + '</span></div>\n'
+    + '<div class="meta-item"><span class="meta-key">Extension ID</span><span class="meta-val">' + e(extensionInfo.id) + '</span></div>\n'
+    + '<div class="meta-item"><span class="meta-key">Built-in</span><span class="meta-val">' + (extensionInfo.isBuiltin ? 'Yes' : 'No') + '</span></div>\n'
+    + '<div class="meta-item"><span class="meta-key">Trusted Vendor</span><span class="meta-val">' + (trustAssessment.trusted ? 'Yes' : 'No') + '</span></div>\n'
+    + '<div class="meta-item"><span class="meta-key">Classification</span><span class="meta-val">' + e(trustAssessment.reason) + '</span></div>\n'
+    + '</div>\n'
+    + '</section>\n'
+
+    // ── Risk Banner ──
+    + '<section class="risk-banner">\n'
+    + '<div class="risk-ring" style="background:' + riskColor + '">' + scanResult.riskScore + '</div>\n'
+    + '<div class="risk-info">\n'
+    + '<div class="risk-label" style="color:' + riskColor + '">' + riskLabel + ' RISK</div>\n'
+    + '<div class="risk-explain">' + e(explanation) + '</div>\n'
+    + '<div class="sev-bar">'
+    + (sevCounts.critical > 0 ? '<span class="sev-chip sev-chip-critical">' + sevCounts.critical + ' Critical</span>' : '')
+    + (sevCounts.high > 0 ? '<span class="sev-chip sev-chip-high">' + sevCounts.high + ' High</span>' : '')
+    + (sevCounts.medium > 0 ? '<span class="sev-chip sev-chip-medium">' + sevCounts.medium + ' Medium</span>' : '')
+    + (sevCounts.low > 0 ? '<span class="sev-chip sev-chip-low">' + sevCounts.low + ' Low</span>' : '')
+    + (sevCounts.info > 0 ? '<span class="sev-chip sev-chip-info">' + sevCounts.info + ' Info</span>' : '')
+    + '</div>\n'
+    + '</div>\n'
+    + '</section>\n'
+
+    // ── Policy & Actions ──
+    + '<section class="detail-panel">\n'
+    + '<div class="panel-label">Policy &amp; Recommended Actions</div>\n'
+    + '<div style="margin-bottom:10px"><span class="policy-badge">' + e(policyRecommendation) + '</span></div>\n'
+    + actionsHtml
+    + '</section>\n'
+
+    // ── Community Signals ──
+    + (signalsHtml
+      ? '<section class="detail-panel">\n'
+        + '<div class="panel-label">Community Intelligence</div>\n'
+        + '<div class="signals-row">' + signalsHtml + '</div>\n'
+        + '</section>\n'
+      : '')
+
+    // ── Top Contributors ──
+    + contributorsHtml
+
+    // ── Findings ──
+    + (findingsHtml
+      ? findingsHtml
+      : '<section class="detail-panel"><div class="panel-label">Findings</div><p style="color:var(--ink-500);font-size:13px;">No findings detected for this extension.</p></section>')
+
+    + '</main>\n</body>\n</html>';
 }
 
 function buildHtmlPanelDocument(title: string, subtitle: string, bodyHtml: string): string {

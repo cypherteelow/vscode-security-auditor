@@ -4,7 +4,7 @@
   "description": "Extension risk scanner with NVD-first and OSV corroborated CVE intelligence, extension-attributed reporting, explainable scoring, governance controls, and exportable reports.",
   "version": "0.3.4",
   "publisher": "security-tools",
-  "icon": "media/Beylim VSC Logo.png",
+  "icon": "media/Beylim SVG logo.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/cypherteelow/vscode-security-auditor.git"
