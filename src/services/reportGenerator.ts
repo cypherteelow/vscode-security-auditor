@@ -3293,12 +3293,21 @@ export class ReportGeneratorService {
     md += 'Additional points are added based on risky activity-category combinations:\n\n';
     md += '- **Network + File system access:** +10 points.\n';
     md += '- **Network + Credential handling:** +15 points.\n';
-    md += '- **Repeated high-risk categories:** +5 points per repeat above the first.\n\n';
+    md += '- **Repeated high-risk categories:** +5 points per repeat above the first.\n';
+    md += '- For trusted vendors, category bonuses are scaled by the characteristics multiplier for consistent trust reduction.\n\n';
+
+    md += '### Trusted Vendor CRITICAL Cap\n\n';
+    md += 'Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79).\n';
+    md += 'They cannot reach CRITICAL on over-privileged or reputation signals alone.\n';
+    md += 'CVEs and HIGH/CRITICAL behavioral findings bypass the cap and can still produce CRITICAL scores.\n';
+    md += 'Toggle with `securityAuditor.enableTrustedVendorScoring` (default: on).\n\n';
 
     md += '### Final Score Formula\n\n';
     md += '```\n';
     md += 'weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight)\n';
-    md += 'finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + categoryBonus)))\n';
+    md += 'scaledCategoryBonus = trustedVendor ? categoryBonus × characteristicsMultiplier : categoryBonus\n';
+    md += 'finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + scaledCategoryBonus)))\n';
+    md += '// + CRITICAL cap at 79 for trusted vendors without CVE or HIGH/CRITICAL behavioral findings\n';
     md += '```\n\n';
 
     md += '### Risk Level Thresholds\n\n';
@@ -3356,11 +3365,17 @@ export class ReportGeneratorService {
         <li><strong>Network + File system access:</strong> +10 points.</li>
         <li><strong>Network + Credential handling:</strong> +15 points.</li>
         <li><strong>Repeated high-risk categories:</strong> +5 points per repeat above the first.</li>
+        <li>For trusted vendors, category bonuses are scaled by the characteristics multiplier for consistent trust reduction.</li>
       </ul>
+
+      <h3 class="panel-title" style="margin-top:14px">Trusted Vendor CRITICAL Cap</h3>
+      <p>Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at <strong>HIGH (79)</strong> — they cannot reach CRITICAL on over-privileged or reputation signals alone. CVEs and HIGH/CRITICAL behavioral findings bypass the cap. Toggle with <code>securityAuditor.enableTrustedVendorScoring</code>.</p>
 
       <h3 class="panel-title" style="margin-top:14px">Final Score Formula</h3>
       <pre style="background:#edf4fb;padding:10px;border-radius:8px;font-size:12px;overflow-x:auto">weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight)
-finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + categoryBonus)))</pre>
+scaledCategoryBonus = trustedVendor ? categoryBonus × characteristicsMultiplier : categoryBonus
+finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + scaledCategoryBonus)))
+// + CRITICAL cap at 79 for trusted vendors without CVE or HIGH/CRITICAL behavioral findings</pre>
 
       <h3 class="panel-title" style="margin-top:14px">Risk Level Thresholds</h3>
       <table class="registry-table">

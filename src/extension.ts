@@ -2072,7 +2072,10 @@ async function showScanModelExplanation(): Promise<void> {
     + `## 2) Risk Score Math (Plain Language)\n`
     + `The score is explainable, not black-box. A simplified view is:\n\n`
     + `risk contribution ~= severity x confidence x finding-type-weight x multipliers\n\n`
-    + `Then category bonuses and normalization are applied to produce a final 0-100 score.\n\n`
+    + `Then category bonuses and normalization are applied to produce a final 0-100 score.\n`
+    + `For trusted vendors, category bonuses are also scaled by the trust multiplier for consistent reduction.\n`
+    + `Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79) — they cannot reach CRITICAL on over-privileged or reputation signals alone.\n`
+    + `Toggle this with the \`securityAuditor.enableTrustedVendorScoring\` setting.\n\n`
     + `## 3) Recommended Baseline Weights and Why\n`
     + `These defaults are tuned for balanced triage: prioritize externally corroborated and intent-heavy risk while keeping contextual signals useful but not dominant.\n\n`
     + `- **CVE 1.60:** highest emphasis because CVEs are externally tracked and often map to known exploit paths.\n`
