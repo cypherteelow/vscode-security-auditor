@@ -388,7 +388,9 @@ export class RiskAnalyzerService {
         reputation: Number(typeContributions.reputation.toFixed(2))
       },
       characteristicsMultiplier: Number(characteristicsMultiplier.toFixed(2)),
-      categoryBonus: Number(categoryBonus.toFixed(2)),
+      // Store the trust-adjusted bonus so the breakdown math is self-consistent:
+      // weightedFindingScore × characteristicsMultiplier + categoryBonus = preNormalizationScore
+      categoryBonus: Number(scaledCategoryBonus.toFixed(2)),
       preNormalizationScore: Number(preNormalizationScore.toFixed(2)),
       finalScore
     };

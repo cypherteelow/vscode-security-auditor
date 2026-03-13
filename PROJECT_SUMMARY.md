@@ -6,14 +6,16 @@ This VSCode extension project has been successfully created according to the hig
 
 ## 🆕 0.3.5 Incremental Delivery Summary
 
-Version 0.3.5 delivers complete finding type visibility across the tree view and all report formats, plus comprehensive scoring methodology documentation:
+Version 0.3.5 delivers complete finding type visibility across the tree view and all report formats, trusted vendor scoring fairness, and comprehensive documentation:
 
 - **All five risk levels always visible** in Scan Results tree view even when zero extensions exist in a group.
 - **All five finding type driver counts** displayed in tree view group descriptions and extension tooltips.
 - **Dedicated detail sections for Vulnerability, Behavioral, and Reputation findings** added to all six report formats (JSON, Markdown, HTML, Executive Markdown, Executive HTML, Extension Report).
 - **Scoring Methodology section** embedded in every report format explaining the complete formula, weights, and thresholds.
+- **Trusted vendor CRITICAL cap**: trusted publishers without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79); category bonuses are scaled by the trust multiplier for consistent reduction across all scoring components.
+- **`securityAuditor.enableTrustedVendorScoring` setting** to toggle all trusted vendor scoring reductions on/off.
 - **JSON export expanded** with `vulnerabilityRegistry`, `behavioralRegistry`, and `reputationRegistry`.
-- **Documentation fully synchronized** across all files with corrected scoring formula, updated project metrics, complete test listing, and scoring methodology in the User Guide.
+- **Documentation fully synchronized** across all files with updated scoring formula, trusted vendor cap explanation, and scoring methodology.
 
 ## 🆕 0.3.4 Incremental Delivery Summary
 
