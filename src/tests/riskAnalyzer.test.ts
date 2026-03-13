@@ -141,7 +141,7 @@ describe('generateScanResult', () => {
     // 3 HIGH behavioral findings in code_execution + network + credential.
     // weightedFinding: 15×0.9×1.3 + 15×0.8×1.3 + 15×0.85×1.3
     //   = 17.55 + 15.60 + 16.575 = 49.725  (rounds per-type to 49.73)
-    // categoryBonus: network+credential = 15
+    // categoryBonus: network+credential = 15 (untrusted → unscaled)
     // final = round(49.73 × 1.0 + 15) = round(64.73) = 65
     const analyzer = new RiskAnalyzerService();
     const ext = makeExtension();
@@ -155,6 +155,57 @@ describe('generateScanResult', () => {
     assert.equal(result.riskScore, 65, 'network+credential bonus pushes to 65');
     assert.equal(result.riskLevel, RiskLevel.HIGH);
     assert.equal(result.summary.highFindings, 3);
+  });
+
+  test('trusted vendor is capped at HIGH (79) without CVE or high behavioral', () => {
+    // Even with many findings, a trusted publisher should not reach CRITICAL
+    // unless there is a CVE or high-severity behavioral finding.
+    const analyzer = new RiskAnalyzerService();
+    const ext = makeExtension({ id: 'microsoft.test', publisher: 'microsoft' });
+    const findings = Array.from({ length: 20 }, (_, i) =>
+      makeFinding({
+        id: `F${i}`,
+        severity: Severity.CRITICAL,
+        category: FindingCategory.PERMISSIONS,
+        findingType: FindingType.OVER_PRIVILEGED,
+        confidence: 1.0
+      })
+    );
+    const result = analyzer.generateScanResult(ext, findings);
+    assert.ok(result.riskScore <= 79, `Trusted vendor score ${result.riskScore} should be ≤ 79`);
+    assert.equal(result.riskLevel, RiskLevel.HIGH);
+  });
+
+  test('trusted vendor with CVE can still reach CRITICAL', () => {
+    const analyzer = new RiskAnalyzerService();
+    const ext = makeExtension({ id: 'microsoft.test', publisher: 'microsoft' });
+    const findings = Array.from({ length: 15 }, (_, i) =>
+      makeFinding({
+        id: `F${i}`,
+        severity: Severity.CRITICAL,
+        category: FindingCategory.UNSAFE_DEPENDENCY,
+        findingType: FindingType.CVE,
+        cveId: `CVE-2024-000${i}`,
+        confidence: 1.0
+      })
+    );
+    const result = analyzer.generateScanResult(ext, findings);
+    assert.ok(result.riskScore >= 80, `Trusted vendor with CVEs score ${result.riskScore} should be ≥ 80`);
+    assert.equal(result.riskLevel, RiskLevel.CRITICAL);
+  });
+
+  test('disabling enableTrustedVendorScoring removes trust reduction', () => {
+    vscode.setConfigOverride('securityAuditor.enableTrustedVendorScoring', false);
+    const analyzer = new RiskAnalyzerService();
+    const ext = makeExtension({ id: 'microsoft.test', publisher: 'microsoft' });
+    const finding = makeFinding({
+      id: 'F1', severity: Severity.CRITICAL, confidence: 1.0,
+      findingType: FindingType.CVE, cveId: 'CVE-2024-0001',
+      category: FindingCategory.UNSAFE_DEPENDENCY
+    });
+    // Without trust: 25 × 1.0 × 1.6 = 40 (no trust multiplier applied)
+    const result = analyzer.generateScanResult(ext, [finding]);
+    assert.equal(result.riskScore, 40, 'Score = 40 when trust is disabled');
   });
 
   test('summary counts match finding severities', () => {

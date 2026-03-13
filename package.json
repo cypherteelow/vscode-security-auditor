@@ -276,6 +276,11 @@
       {
         "title": "BEYLIM VSC Scanner - Trust",
         "properties": {
+          "securityAuditor.enableTrustedVendorScoring": {
+            "type": "boolean",
+            "default": true,
+            "description": "When enabled, extensions from trusted publishers (Microsoft, GitHub, Red Hat, etc.) receive a risk-score reduction. Disable to score all extensions equally regardless of publisher."
+          },
           "securityAuditor.trustedVendorSensitivity": {
             "type": "string",
             "enum": [
@@ -284,7 +289,7 @@
               "lenient"
             ],
             "default": "normal",
-            "description": "How strongly trusted vendors reduce risk scoring (strict = less trust reduction, lenient = more trust reduction)"
+            "description": "How strongly trusted vendors reduce risk scoring (strict = less trust reduction, lenient = more trust reduction). Only applies when Enable Trusted Vendor Scoring is on."
           }
         }
       },

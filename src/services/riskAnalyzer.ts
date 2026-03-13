@@ -312,8 +312,13 @@ export class RiskAnalyzerService {
     };
   }
 
+  private isTrustedVendorScoringEnabled(): boolean {
+    const config = vscode.workspace.getConfiguration('securityAuditor');
+    return config.get<boolean>('enableTrustedVendorScoring', true);
+  }
+
   private buildRiskScoreBreakdown(extensionInfo: ExtensionInfo, findings: SecurityFinding[]): RiskScoreBreakdown {
-    const trustedExtension = isTrustedExtension(extensionInfo);
+    const trustedExtension = this.isTrustedVendorScoringEnabled() && isTrustedExtension(extensionInfo);
     const configuredWeights = this.getConfiguredFindingTypeWeights();
     const typeContributions: RiskTypeContributions = {
       cve: 0,
@@ -352,8 +357,26 @@ export class RiskAnalyzerService {
 
     const characteristicsMultiplier = this.getExtensionCharacteristicsMultiplier(extensionInfo, findings, trustedExtension);
     const categoryBonus = this.getCategoryRiskBonus(findings);
-    const preNormalizationScore = weightedFindingScore * characteristicsMultiplier + categoryBonus;
-    const finalScore = Math.round(Math.min(100, Math.max(0, preNormalizationScore)));
+    // Category bonus is also scaled by the trust multiplier so trusted vendors
+    // get consistent reduction across all scoring components.
+    const scaledCategoryBonus = trustedExtension ? categoryBonus * characteristicsMultiplier : categoryBonus;
+    const preNormalizationScore = weightedFindingScore * characteristicsMultiplier + scaledCategoryBonus;
+
+    let finalScore = Math.round(Math.min(100, Math.max(0, preNormalizationScore)));
+
+    // Trusted extensions without CVEs or high-severity behavioral findings
+    // are capped at HIGH (79) — they should not reach CRITICAL on
+    // over-privileged / reputation signals alone.
+    if (trustedExtension && finalScore >= 80) {
+      const hasCve = findings.some(f => this.getFindingType(f) === FindingType.CVE);
+      const hasBehavioralHighRisk = findings.some(f =>
+        this.getFindingType(f) === FindingType.BEHAVIORAL &&
+        (f.severity === Severity.HIGH || f.severity === Severity.CRITICAL)
+      );
+      if (!hasCve && !hasBehavioralHighRisk) {
+        finalScore = 79;
+      }
+    }
 
     return {
       weightedFindingScore: Number(weightedFindingScore.toFixed(2)),
