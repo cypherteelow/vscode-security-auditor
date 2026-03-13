@@ -25,6 +25,7 @@ import {
   parseSuppressionConfig,
   upsertSuppressionRule
 } from './utils/suppressions';
+import { logInfo, logWarn, logError, disposeLogger } from './utils/logger';
 
 let discoveryService: ExtensionDiscoveryService;
 let scannerService: StaticScannerService;
@@ -46,8 +47,10 @@ let lastScanTrend: ScanTrendSummary | undefined;
 let scanLockAcquiredAt: number = 0;
 
 const SCAN_HISTORY_KEY = 'securityAuditor.scanHistory.v1';
+const SCAN_RESULTS_KEY = 'securityAuditor.lastScanResults.v1';
 const MAX_SCAN_HISTORY = 40;
 const SCAN_STALE_LOCK_MS = 10 * 60 * 1000;
+const SCAN_CONCURRENCY = 8;
 
 interface StoredScanSnapshot {
   scannedAt: string;
@@ -84,7 +87,7 @@ function tryAcquireScanLock(operationLabel: string): boolean {
 
   const lockAgeMs = scanLockAcquiredAt > 0 ? Date.now() - scanLockAcquiredAt : 0;
   if (scanLockAcquiredAt === 0 || lockAgeMs >= SCAN_STALE_LOCK_MS) {
-    console.warn(`Recovering stale scan lock (${lockAgeMs}ms) before ${operationLabel}.`);
+    logWarn(`Recovering stale scan lock (${lockAgeMs}ms) before ${operationLabel}.`);
     scanInProgress = false;
     scanLockAcquiredAt = 0;
     vscode.window.showWarningMessage('Recovered from a stale scan state and started a new scan.');
@@ -103,7 +106,7 @@ function releaseScanLock(): void {
 }
 
 export async function activate(context: vscode.ExtensionContext) {
-  console.log('BEYLIM VSC Scanner extension is now active');
+  logInfo('BEYLIM VSC Scanner extension is now active');
   extensionContextRef = context;
 
   // Initialize services
@@ -156,6 +159,14 @@ export async function activate(context: vscode.ExtensionContext) {
 
   // Register commands
   registerCommands(context);
+
+  // Restore persisted scan results before showing welcome
+  const restoredResults = restoreScanResults(context);
+  if (restoredResults.length > 0) {
+    treeViewProvider.updateScanResults(restoredResults);
+    dashboardViewProvider.updateScanResults(restoredResults);
+    logInfo(`Restored ${restoredResults.length} scan results from previous session.`);
+  }
 
   // Show welcome message
   vscode.window.showInformationMessage(
@@ -284,32 +295,24 @@ function registerCommands(context: vscode.ExtensionContext) {
     })
   );
 
-  // Block extension
+  // Block extension (checklist)
   context.subscriptions.push(
-    vscode.commands.registerCommand('vscode-security-auditor.blockExtension', async (item?: any) => {
-      const extensionInfo = item?.extensionInfo ?? await pickExtensionForAction('Select an extension to block');
-      if (extensionInfo) {
-        await policyManager.addToBlockList(extensionInfo.id, false);
-        vscode.window.showInformationMessage(`Extension "${extensionInfo.displayName}" has been blocked`);
-      }
+    vscode.commands.registerCommand('vscode-security-auditor.blockExtension', async () => {
+      await managePolicyChecklist('block');
     })
   );
 
-  // Allow extension
+  // Allow extension (checklist)
   context.subscriptions.push(
-    vscode.commands.registerCommand('vscode-security-auditor.allowExtension', async (item?: any) => {
-      const extensionInfo = item?.extensionInfo ?? await pickExtensionForAction('Select an extension to allow');
-      if (extensionInfo) {
-        await policyManager.addToAllowList(extensionInfo.id);
-        vscode.window.showInformationMessage(`Extension "${extensionInfo.displayName}" has been allowed`);
-      }
+    vscode.commands.registerCommand('vscode-security-auditor.allowExtension', async () => {
+      await managePolicyChecklist('allow');
     })
   );
 
-  // Unblock extension
+  // Unblock extension (tree-view context menu shortcut)
   context.subscriptions.push(
     vscode.commands.registerCommand('vscode-security-auditor.unblockExtension', async (item?: any) => {
-      const extensionId = resolvePolicyExtensionId(item) || await pickBlockedExtensionId('Select a blocked extension to unblock');
+      const extensionId = resolvePolicyExtensionId(item);
       if (!extensionId) {
         return;
       }
@@ -325,20 +328,6 @@ function registerCommands(context: vscode.ExtensionContext) {
   context.subscriptions.push(
     vscode.commands.registerCommand('vscode-security-auditor.openSettings', () => {
       vscode.commands.executeCommand('workbench.action.openSettings', '@ext:security-tools.vscode-security-auditor securityAuditor');
-    })
-  );
-
-  // Manage allowlist
-  context.subscriptions.push(
-    vscode.commands.registerCommand('vscode-security-auditor.manageAllowList', async () => {
-      await managePolicyList('allow');
-    })
-  );
-
-  // Manage blocklist
-  context.subscriptions.push(
-    vscode.commands.registerCommand('vscode-security-auditor.manageBlockList', async () => {
-      await managePolicyList('block');
     })
   );
 
@@ -432,28 +421,87 @@ function resolvePolicyExtensionId(input: unknown): string | undefined {
   return undefined;
 }
 
-async function pickBlockedExtensionId(placeHolder: string): Promise<string | undefined> {
-  const blockedExtensions = vscode.workspace.getConfiguration('securityAuditor').get<string[]>('blockedExtensions') || [];
-  const uniqueBlocked = Array.from(new Set(blockedExtensions.map(id => id.trim()).filter(id => id.length > 0)))
-    .sort((left, right) => left.localeCompare(right));
+async function managePolicyChecklist(mode: 'allow' | 'block'): Promise<void> {
+  const listKey = mode === 'allow' ? 'allowedExtensions' : 'blockedExtensions';
+  const oppositeKey = mode === 'allow' ? 'blockedExtensions' : 'allowedExtensions';
+  const listName = mode === 'allow' ? 'Allowlist' : 'Blocklist';
+  const config = vscode.workspace.getConfiguration('securityAuditor');
+  const currentList = config.get<string[]>(listKey) || [];
+  const currentOppositeList = config.get<string[]>(oppositeKey) || [];
 
-  if (uniqueBlocked.length === 0) {
-    vscode.window.showInformationMessage('Blocklist is empty.');
-    return undefined;
+  const discovered = await discoveryService.discoverExtensions();
+  const discoveredMap = new Map(discovered.map(ext => [ext.id, ext]));
+
+  interface PolicyPickItem extends vscode.QuickPickItem { extensionId: string }
+
+  const installedItems: PolicyPickItem[] = [...discovered]
+    .sort((a, b) => a.displayName.localeCompare(b.displayName))
+    .map(ext => ({
+      label: ext.displayName,
+      description: ext.id,
+      detail: currentList.includes(ext.id) ? `Currently in ${listName}` : undefined,
+      picked: currentList.includes(ext.id),
+      extensionId: ext.id
+    }));
+
+  const nonInstalledItems: PolicyPickItem[] = currentList
+    .filter(id => !discoveredMap.has(id))
+    .sort((a, b) => a.localeCompare(b))
+    .map(id => ({
+      label: id,
+      description: 'Not currently installed',
+      detail: `Currently in ${listName}`,
+      picked: true,
+      extensionId: id
+    }));
+
+  const items: PolicyPickItem[] = [...installedItems, ...nonInstalledItems];
+
+  const selected = await vscode.window.showQuickPick(items, {
+    title: `${mode === 'allow' ? 'Allow' : 'Block'} Extensions`,
+    placeHolder: `Checked = ${mode === 'allow' ? 'allowed' : 'blocked'}. Toggle and press Enter to save.`,
+    canPickMany: true,
+    matchOnDescription: true,
+    matchOnDetail: true,
+    ignoreFocusOut: true
+  });
+
+  if (!selected) {
+    return;
   }
 
-  const selected = await vscode.window.showQuickPick(
-    uniqueBlocked.map(extensionId => ({
-      label: extensionId,
-      description: vscode.extensions.getExtension(extensionId) ? 'Installed' : 'Not installed'
-    })),
-    {
-      placeHolder,
-      matchOnDescription: true
-    }
-  );
+  const selectedIds = Array.from(new Set(selected.map(item => item.extensionId)));
+  const toAdd = selectedIds.filter(id => !currentList.includes(id));
+  const toRemove = currentList.filter(id => !selectedIds.includes(id));
 
-  return selected?.label;
+  for (const id of toAdd) {
+    if (mode === 'allow') {
+      await policyManager.addToAllowList(id);
+    } else {
+      await policyManager.addToBlockList(id, false);
+    }
+  }
+
+  for (const id of toRemove) {
+    if (mode === 'allow') {
+      await policyManager.removeFromAllowList(id);
+    } else {
+      await policyManager.removeFromBlockList(id);
+    }
+  }
+
+  const removedFromOpposite = toAdd.filter(id => currentOppositeList.includes(id)).length;
+  const updatedList = (vscode.workspace.getConfiguration('securityAuditor').get<string[]>(listKey) || []).length;
+
+  treeViewProvider.refresh();
+  dashboardViewProvider.updateScanResults(treeViewProvider.getAllScanResults());
+
+  let message = `${listName} updated (${updatedList} total): ${toAdd.length} added, ${toRemove.length} removed.`;
+  if (removedFromOpposite > 0) {
+    message += ` ${removedFromOpposite} removed from ${mode === 'allow' ? 'blocklist' : 'allowlist'} to avoid conflicts.`;
+  }
+  message += ` ${policyManager.getPolicyPrecedenceNote()}`;
+  vscode.window.showInformationMessage(message);
 }
 
 async function pickScannedResultForReport(placeHolder: string): Promise<ScanResult | undefined> {
@@ -496,94 +544,6 @@ async function resolveScanResultForReport(extensionInput: unknown, placeHolder: 
   return pickScannedResultForReport(placeHolder);
 }
 
-interface PolicyQuickPickItem extends vscode.QuickPickItem {
-  extensionId: string;
-}
-
-async function managePolicyList(mode: 'allow' | 'block'): Promise<void> {
-  const listKey = mode === 'allow' ? 'allowedExtensions' : 'blockedExtensions';
-  const oppositeKey = mode === 'allow' ? 'blockedExtensions' : 'allowedExtensions';
-  const listName = mode === 'allow' ? 'allowlist' : 'blocklist';
-  const config = vscode.workspace.getConfiguration('securityAuditor');
-  const currentList = config.get<string[]>(listKey) || [];
-  const currentOppositeList = config.get<string[]>(oppositeKey) || [];
-
-  const discovered = await discoveryService.discoverExtensions();
-  const discoveredMap = new Map(discovered.map(ext => [ext.id, ext]));
-
-  const installedItems: PolicyQuickPickItem[] = [...discovered]
-    .sort((a, b) => a.displayName.localeCompare(b.displayName))
-    .map(ext => ({
-      label: ext.displayName,
-      description: ext.id,
-      detail: currentList.includes(ext.id) ? `Currently in ${listName}` : undefined,
-      picked: currentList.includes(ext.id),
-      extensionId: ext.id
-    }));
-
-  const nonInstalledIds = currentList
-    .filter(id => !discoveredMap.has(id))
-    .sort((a, b) => a.localeCompare(b));
-
-  const nonInstalledItems: PolicyQuickPickItem[] = nonInstalledIds.map(id => ({
-    label: id,
-    description: 'Not currently installed',
-    detail: `Currently in ${listName}`,
-    picked: true,
-    extensionId: id
-  }));
-
-  const items: PolicyQuickPickItem[] = [...installedItems, ...nonInstalledItems];
-
-  const selected = await vscode.window.showQuickPick(items, {
-    title: mode === 'allow' ? 'Manage Allowlist' : 'Manage Blocklist',
-    placeHolder: `Checked items are currently ${mode === 'allow' ? 'allowed' : 'blocked'}. Select or deselect and press Enter to save.`,
-    canPickMany: true,
-    matchOnDescription: true,
-    matchOnDetail: true,
-    ignoreFocusOut: true
-  });
-
-  if (!selected) {
-    return;
-  }
-
-  const selectedIds = Array.from(new Set(selected.map(item => item.extensionId)));
-  const toAdd = selectedIds.filter(id => !currentList.includes(id));
-  const toRemove = currentList.filter(id => !selectedIds.includes(id));
-
-  for (const id of toAdd) {
-    if (mode === 'allow') {
-      await policyManager.addToAllowList(id);
-    } else {
-      await policyManager.addToBlockList(id, false);
-    }
-  }
-
-  for (const id of toRemove) {
-    if (mode === 'allow') {
-      await policyManager.removeFromAllowList(id);
-    } else {
-      await policyManager.removeFromBlockList(id);
-    }
-  }
-
-  const removedFromOpposite = toAdd.filter(id => currentOppositeList.includes(id)).length;
-  const updatedList = (vscode.workspace.getConfiguration('securityAuditor').get<string[]>(listKey) || []).length;
-
-  treeViewProvider.refresh();
-  dashboardViewProvider.updateScanResults(treeViewProvider.getAllScanResults());
-
-  let message = `${mode === 'allow' ? 'Allowlist' : 'Blocklist'} updated (${updatedList} total): ${toAdd.length} added, ${toRemove.length} removed.`;
-  if (removedFromOpposite > 0) {
-    message += ` ${removedFromOpposite} removed from ${mode === 'allow' ? 'blocklist' : 'allowlist'} to avoid conflicts.`;
-  }
-
-  message += ` ${policyManager.getPolicyPrecedenceNote()}`;
-
-  vscode.window.showInformationMessage(message);
-}
-
 /**
  * Scan all installed extensions
  */
@@ -615,22 +575,29 @@ async function scanAllExtensions(): Promise<void> {
         const scanResults: ScanResult[] = [];
         const total = extensions.length;
 
-        for (let i = 0; i < extensions.length; i++) {
-          const ext = extensions[i];
-          progress.report({
-            message: `Scanning ${ext.displayName} (${i + 1}/${total})`,
-            increment: (100 / total)
+        // Scan extensions concurrently in batches
+        for (let batchStart = 0; batchStart < extensions.length; batchStart += SCAN_CONCURRENCY) {
+          const batch = extensions.slice(batchStart, batchStart + SCAN_CONCURRENCY);
+          const batchPromises = batch.map(async (ext, idx) => {
+            const globalIdx = batchStart + idx;
+            progress.report({
+              message: `Scanning ${ext.displayName} (${globalIdx + 1}/${total})`,
+              increment: (100 / total)
+            });
+
+            const findings = await scannerService.scanExtension(ext);
+            return riskAnalyzer.generateScanResult(ext, findings);
           });
 
-          const findings = await scannerService.scanExtension(ext);
-          const scanResult = riskAnalyzer.generateScanResult(ext, findings);
-          scanResults.push(scanResult);
-
-          if (isHighOrCriticalRisk(scanResult.riskLevel)) {
-            alertEligibleCount++;
-            if (alertOnHighRisk) {
-              alertsShown++;
-              void showHighRiskAlertWithActions(scanResult);
+          const batchResults = await Promise.all(batchPromises);
+          for (const scanResult of batchResults) {
+            scanResults.push(scanResult);
+            if (isHighOrCriticalRisk(scanResult.riskLevel)) {
+              alertEligibleCount++;
+              if (alertOnHighRisk) {
+                alertsShown++;
+                void showHighRiskAlertWithActions(scanResult);
+              }
             }
           }
         }
@@ -638,11 +605,12 @@ async function scanAllExtensions(): Promise<void> {
         // Update tree view
         treeViewProvider.updateScanResults(scanResults);
         dashboardViewProvider.updateScanResults(scanResults);
+        persistScanResults(scanResults);
         void enforcePolicyOnScanResults(scanResults, 'scan').catch(error => {
-          console.error('Policy enforcement notification failed:', error);
+          logError('Policy enforcement notification failed', error);
         });
         void alertOnAllowlistedRiskEscalation(scanResults, previousResultsMap).catch(error => {
-          console.error('Allowlisted risk escalation alert failed:', error);
+          logError('Allowlisted risk escalation alert failed', error);
         });
         lastScanTrend = await appendScanHistoryAndBuildTrend(scanResults);
 
@@ -686,7 +654,7 @@ async function scanAllExtensions(): Promise<void> {
     }
 
     vscode.window.showErrorMessage(`Scan failed: ${error}`);
-    console.error('Scan error:', error);
+    logError('Scan error', error);
   } finally {
     releaseScanLock();
   }
@@ -750,11 +718,12 @@ async function scanSpecificExtension(): Promise<void> {
           const updatedResults = [...otherResults, scanResult];
           treeViewProvider.updateScanResults(updatedResults);
           dashboardViewProvider.updateScanResults(updatedResults);
+          persistScanResults(updatedResults);
           void enforcePolicyOnScanResults([scanResult], 'scan').catch(error => {
-            console.error('Policy enforcement notification failed:', error);
+            logError('Policy enforcement notification failed', error);
           });
           void alertOnAllowlistedRiskEscalation(updatedResults, previousResultsMap).catch(error => {
-            console.error('Allowlisted risk escalation alert failed:', error);
+            logError('Allowlisted risk escalation alert failed', error);
           });
           lastScanTrend = await appendScanHistoryAndBuildTrend(updatedResults);
 
@@ -792,7 +761,7 @@ async function scanSpecificExtension(): Promise<void> {
       }
 
       vscode.window.showErrorMessage(`Scan failed: ${error}`);
-      console.error('Single extension scan error:', error);
+      logError('Single extension scan error', error);
     }
   } finally {
     releaseScanLock();
@@ -1042,11 +1011,12 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo, providedScanRe
           const updatedResults = [...otherResults, generatedScanResult];
           treeViewProvider.updateScanResults(updatedResults);
           dashboardViewProvider.updateScanResults(updatedResults);
+          persistScanResults(updatedResults);
           void enforcePolicyOnScanResults([generatedScanResult], 'scan').catch(error => {
-            console.error('Policy enforcement notification failed:', error);
+            logError('Policy enforcement notification failed', error);
           });
           void alertOnAllowlistedRiskEscalation(updatedResults, previousResultsMap).catch(error => {
-            console.error('Allowlisted risk escalation alert failed:', error);
+            logError('Allowlisted risk escalation alert failed', error);
           });
           lastScanTrend = await appendScanHistoryAndBuildTrend(updatedResults);
           return generatedScanResult;
@@ -1083,7 +1053,7 @@ async function showExtensionDetails(extensionInfo: ExtensionInfo, providedScanRe
       }
 
       vscode.window.showErrorMessage(`Unable to scan ${extensionDisplayName}: ${error}`);
-      console.error('On-demand extension detail scan error:', error);
+      logError('On-demand extension detail scan error', error);
       return;
     } finally {
       releaseScanLock();
@@ -1244,13 +1214,10 @@ async function enforcePolicyOnScanResults(results: ScanResult[], source: 'scan' 
   const message = `Policy enforcement (${source}): ${blocked.length} blocked, ${warned.length} warning. ${policyManager.getPolicyPrecedenceNote()}`;
   const selection = await vscode.window.showWarningMessage(
     message,
-    'Manage Blocklist',
     'Open Security Settings'
   );
 
-  if (selection === 'Manage Blocklist') {
-    await vscode.commands.executeCommand('vscode-security-auditor.manageBlockList');
-  } else if (selection === 'Open Security Settings') {
+  if (selection === 'Open Security Settings') {
     await vscode.commands.executeCommand('vscode-security-auditor.openSettings');
   }
 }
@@ -1288,13 +1255,13 @@ async function alertOnAllowlistedRiskEscalation(
   const selection = await vscode.window.showWarningMessage(
     message,
     'View Report',
-    'Manage Allowlist'
+    'Open Security Settings'
   );
 
   if (selection === 'View Report') {
     await showSecurityReport();
-  } else if (selection === 'Manage Allowlist') {
-    await vscode.commands.executeCommand('vscode-security-auditor.manageAllowList');
+  } else if (selection === 'Open Security Settings') {
+    await vscode.commands.executeCommand('vscode-security-auditor.openSettings');
   }
 }
 
@@ -1367,10 +1334,74 @@ async function enforcePolicyOnExtensionLifecycleChanges(): Promise<void> {
   const mergedResults = Array.from(mergedById.values());
   treeViewProvider.updateScanResults(mergedResults);
   dashboardViewProvider.updateScanResults(mergedResults);
+  persistScanResults(mergedResults);
 
   await enforcePolicyOnScanResults(lifecycleResults, source);
   await alertOnAllowlistedRiskEscalation(mergedResults, previousResultsMap);
   lastScanTrend = await appendScanHistoryAndBuildTrend(mergedResults);
+}
+
+interface PersistedScanResult {
+  extensionInfo: ExtensionInfo;
+  scanDate: string;
+  riskScore: number;
+  riskLevel: RiskLevel;
+  findings: SecurityFinding[];
+  summary: {
+    totalFindings: number;
+    criticalFindings: number;
+    highFindings: number;
+    mediumFindings: number;
+    lowFindings: number;
+    infoFindings: number;
+  };
+}
+
+function persistScanResults(results: ScanResult[]): void {
+  if (!extensionContextRef) {
+    return;
+  }
+  const serializable: PersistedScanResult[] = results.map(r => ({
+    extensionInfo: r.extensionInfo,
+    scanDate: r.scanDate instanceof Date ? r.scanDate.toISOString() : String(r.scanDate),
+    riskScore: r.riskScore,
+    riskLevel: r.riskLevel,
+    findings: r.findings,
+    summary: {
+      totalFindings: r.summary.totalFindings,
+      criticalFindings: r.summary.criticalFindings,
+      highFindings: r.summary.highFindings,
+      mediumFindings: r.summary.mediumFindings,
+      lowFindings: r.summary.lowFindings,
+      infoFindings: r.summary.infoFindings
+    }
+  }));
+  void extensionContextRef.globalState.update(SCAN_RESULTS_KEY, serializable);
+}
+
+function restoreScanResults(context: vscode.ExtensionContext): ScanResult[] {
+  const raw = context.globalState.get<PersistedScanResult[]>(SCAN_RESULTS_KEY);
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return [];
+  }
+  return raw
+    .filter(r => r && typeof r === 'object' && typeof r.riskLevel === 'string')
+    .map(r => ({
+      extensionInfo: r.extensionInfo,
+      scanDate: new Date(r.scanDate),
+      riskScore: r.riskScore,
+      riskLevel: parseRiskLevel(r.riskLevel),
+      findings: Array.isArray(r.findings) ? r.findings : [],
+      summary: {
+        totalFindings: r.summary?.totalFindings ?? 0,
+        criticalFindings: r.summary?.criticalFindings ?? 0,
+        highFindings: r.summary?.highFindings ?? 0,
+        mediumFindings: r.summary?.mediumFindings ?? 0,
+        lowFindings: r.summary?.lowFindings ?? 0,
+        infoFindings: r.summary?.infoFindings ?? 0,
+        categoryCounts: new Map()
+      }
+    }));
 }
 
 async function appendScanHistoryAndBuildTrend(scanResults: ScanResult[]): Promise<ScanTrendSummary | undefined> {
@@ -2884,6 +2915,7 @@ function escapeHtml(value: string): string {
 }
 
 export function deactivate() {
-  console.log('BEYLIM VSC Scanner extension deactivated');
+  logInfo('BEYLIM VSC Scanner extension deactivated');
+  disposeLogger();
 }
 

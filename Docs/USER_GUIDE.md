@@ -309,6 +309,51 @@ The deep dive explains:
 - How detailed-finding report filters work
 - A complete glossary of core scanner terms
 
+### Scoring Methodology
+
+Each extension's risk score (0–100) is calculated using a weighted formula:
+
+```
+weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight)
+finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + categoryBonus)))
+```
+
+**Severity Weights**: Critical = 25, High = 15, Medium = 8, Low = 3, Info = 1
+
+**Finding Type Weights** (recommended baseline, configurable via `securityAuditor.findingTypeWeights`):
+| Type | Weight | Rationale |
+|---|---:|---|
+| CVE | 1.6 | Externally tracked known vulnerability evidence |
+| Behavioral | 1.3 | Suspicious runtime/malicious-pattern signals |
+| Vulnerability | 1.2 | Technical weakness without CVE requirement |
+| Over-Privileged | 0.75 | Least-privilege signal with context-dependent legitimacy |
+| Reputation | 0.5 | Supporting context, lower than hard technical evidence |
+
+**Characteristics Multiplier** (compounded):
+- Built-in extensions: × 0.5
+- Trusted publisher (varies by `trustedVendorSensitivity`): Strict × 0.85, Normal × 0.7, Lenient × 0.6
+- Additional trusted discount (when no CVE or high-behavioral findings): Strict × 0.9, Normal × 0.7, Lenient × 0.6
+- Pre-release versions (0.x): × 1.2
+
+**Category Bonuses**:
+- Network + File system access: +10 points
+- Network + Credential handling: +15 points
+- Repeated high-risk categories: +5 per repeat above the first
+
+**Risk Levels**: Safe (0–19), Low (20–39), Medium (40–59), High (60–79), Critical (80–100)
+
+### Finding Types
+
+All scan results classify findings into five types:
+
+1. **CVE**: Known vulnerabilities with CVE identifiers traced to NVD/OSV.
+2. **Vulnerability**: Risky dependency or security issues without a CVE identifier.
+3. **Over-Privileged**: Broad capabilities such as always-active activation, terminal access, or debugger access.
+4. **Behavioral**: Suspicious patterns including obfuscation, credential access, or potential exfiltration indicators.
+5. **Reputation**: Marketplace and repository trust/freshness context signals.
+
+Reports include dedicated detail sections for each of these five finding types.
+
 ### Why Some Numbers Can Differ
 
 Different report areas can intentionally use different scopes:

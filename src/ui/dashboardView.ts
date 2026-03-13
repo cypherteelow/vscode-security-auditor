@@ -249,6 +249,8 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
       --critical: #c93a3a;
       --high: #d97a1a;
       --medium: #b7a120;
+      --low: #3a9a5c;
+      --safe: #4a8fb8;
       --danger: #c74848;
       --shadow: 0 12px 26px rgba(0, 0, 0, 0.18);
       --radius-lg: 14px;
@@ -453,6 +455,14 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
 
     .value-medium {
       color: var(--medium);
+    }
+
+    .value-low {
+      color: var(--low);
+    }
+
+    .value-safe {
+      color: var(--safe);
     }
 
     .actions {
@@ -786,6 +796,8 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
         <div class="card"><div class="label">Critical Ext</div><div class="value value-critical">${counts.critical}</div></div>
         <div class="card"><div class="label">High Ext</div><div class="value value-high">${counts.high}</div></div>
         <div class="card"><div class="label">Medium Ext</div><div class="value value-medium">${counts.medium}</div></div>
+        <div class="card"><div class="label">Low Ext</div><div class="value value-low">${counts.low}</div></div>
+        <div class="card"><div class="label">Safe Ext</div><div class="value value-safe">${counts.safe}</div></div>
         <div class="card"><div class="label">Allowlist</div><div class="value">${allowList.length}</div></div>
         <div class="card"><div class="label">Blocklist</div><div class="value">${blockList.length}</div></div>
       </div>
@@ -900,8 +912,8 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
       </div>
       <div class="actions">
         <button class="primary" data-command="vscode-security-auditor.openSettings">Open Security Settings</button>
-        <button data-command="vscode-security-auditor.manageAllowList">Manage Allowlist</button>
-        <button data-command="vscode-security-auditor.manageBlockList">Manage Blocklist</button>
+        <button data-command="vscode-security-auditor.allowExtension">Allow Extension</button>
+        <button data-command="vscode-security-auditor.blockExtension">Block Extension</button>
         <button data-command="vscode-security-auditor.suppressFinding">Suppress Finding (Timed)</button>
         <button data-command="vscode-security-auditor.verifySettings">Verify Settings Effectiveness</button>
       </div>
@@ -929,8 +941,6 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
           <option value="vscode-security-auditor.viewExtensionDetails">View Extension Details</option>
           <option value="vscode-security-auditor.allowExtension">Allow Extension</option>
           <option value="vscode-security-auditor.blockExtension">Block Extension</option>
-          <option value="vscode-security-auditor.manageAllowList">Manage Allowlist</option>
-          <option value="vscode-security-auditor.manageBlockList">Manage Blocklist</option>
           <option value="vscode-security-auditor.suppressFinding">Suppress Finding (Timed)</option>
           <option value="vscode-security-auditor.showTrendView">Show Trend View</option>
           <option value="vscode-security-auditor.verifySettings">Verify Settings Effectiveness</option>
@@ -1618,12 +1628,14 @@ export class DashboardViewProvider implements vscode.WebviewViewProvider {
     return this.escapeHtml(value);
   }
 
-  private getRiskCounts(results: ScanResult[]): { critical: number; high: number; medium: number } {
-    return {
-      critical: results.filter(r => r.riskLevel === RiskLevel.CRITICAL).length,
-      high: results.filter(r => r.riskLevel === RiskLevel.HIGH).length,
-      medium: results.filter(r => r.riskLevel === RiskLevel.MEDIUM).length
-    };
+  private getRiskCounts(results: ScanResult[]): { critical: number; high: number; medium: number; low: number; safe: number } {
+    const counts = { critical: 0, high: 0, medium: 0, low: 0, safe: 0 };
+    for (const r of results) {
+      if (r.riskLevel in counts) {
+        counts[r.riskLevel as keyof typeof counts]++;
+      }
+    }
+    return counts;
   }
 
   private getNonce(): string {

@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPolicyAwareGrouping } from '../ui/treeGrouping';
 import { RiskLevel, ScanResult } from '../types';
@@ -31,7 +31,8 @@ function makeResult(id: string, riskLevel: RiskLevel, riskScore: number): ScanRe
   };
 }
 
-test('allowlisted results are excluded from risk buckets', () => {
+describe('buildPolicyAwareGrouping', () => {
+  test('allowlisted results are excluded from risk buckets', () => {
   const grouping = buildPolicyAwareGrouping(
     [
       makeResult('pub.alpha', RiskLevel.CRITICAL, 92),
@@ -48,9 +49,9 @@ test('allowlisted results are excluded from risk buckets', () => {
   assert.deepEqual(allowlistedIds, ['pub.beta']);
   assert.equal(highBucket.length, 0);
   assert.equal(grouping.nonAllowlistedResults.length, 2);
-});
+  });
 
-test('safe bucket keeps only non-allowlisted safe entries', () => {
+  test('safe bucket keeps only non-allowlisted safe entries', () => {
   const grouping = buildPolicyAwareGrouping(
     [
       makeResult('pub.safe-allow', RiskLevel.SAFE, 10),
@@ -65,9 +66,9 @@ test('safe bucket keeps only non-allowlisted safe entries', () => {
     safeBucket.map(result => result.extensionInfo.id),
     ['pub.safe-regular']
   );
-});
+  });
 
-test('blocklist ids remain separate, deduped, and sorted', () => {
+  test('blocklist ids remain separate, deduped, and sorted', () => {
   const grouping = buildPolicyAwareGrouping(
     [makeResult('pub.delta', RiskLevel.MEDIUM, 45)],
     [],
@@ -75,4 +76,5 @@ test('blocklist ids remain separate, deduped, and sorted', () => {
   );
 
   assert.deepEqual(grouping.blocklistIds, ['pub.alpha', 'pub.zeta']);
+  });
 });

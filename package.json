@@ -1,16 +1,13 @@
 {
   "name": "vscode-security-auditor",
   "displayName": "BEYLIM VSC Scanner",
-  "description": "Extension risk scanner with NVD-first and OSV corroborated CVE intelligence, extension-attributed reporting, explainable scoring, governance controls, and exportable reports.",
-  "version": "0.3.4",
+  "description": "Security scanner for VS Code extensions — built for individual developers and teams. Detects CVEs (NVD + OSV), suspicious code patterns, over-privileged permissions, and behavioral anomalies. Includes explainable risk scoring, allow/block governance, and exportable reports.",
+  "version": "0.3.5",
   "publisher": "security-tools",
   "icon": "media/Beylim SVG logo.png",
   "repository": {
     "type": "git",
     "url": "https://github.com/cypherteelow/vscode-security-auditor.git"
-  },
-  "bugs": {
-    "url": "https://github.com/cypherteelow/vscode-security-auditor/issues"
   },
   "homepage": "https://beylim.ca/",
   "engines": {
@@ -18,16 +15,19 @@
   },
   "categories": [
     "Other",
-    "Programming Languages"
+    "Linters"
   ],
   "keywords": [
     "security",
     "extension scanner",
+    "cve",
     "nvd",
     "osv",
     "malware detection",
     "security audit",
-    "governance"
+    "governance",
+    "risk scoring",
+    "allow block list"
   ],
   "activationEvents": [
     "onStartupFinished"
@@ -99,14 +99,7 @@
         "command": "vscode-security-auditor.openAbout",
         "title": "BEYLIM VSC Scanner: About BEYLIM"
       },
-      {
-        "command": "vscode-security-auditor.manageAllowList",
-        "title": "BEYLIM VSC Scanner: Manage Allowlist"
-      },
-      {
-        "command": "vscode-security-auditor.manageBlockList",
-        "title": "BEYLIM VSC Scanner: Manage Blocklist"
-      },
+
       {
         "command": "vscode-security-auditor.explainScanModel",
         "title": "BEYLIM VSC Scanner: How Scanning Works"
@@ -344,12 +337,12 @@
           "securityAuditor.allowedExtensions": {
             "type": "array",
             "default": [],
-            "description": "Allowed extension IDs. You can manage this from the dashboard Manage Allowlist command."
+            "description": "Allowed extension IDs. You can manage this from the Allow Extension command or VS Code settings."
           },
           "securityAuditor.blockedExtensions": {
             "type": "array",
             "default": [],
-            "description": "Blocked extension IDs. You can manage this from the dashboard Manage Blocklist command."
+            "description": "Blocked extension IDs. You can manage this from the Block Extension command or VS Code settings."
           },
           "securityAuditor.suppressedFindings": {
             "type": "object",
@@ -404,17 +397,21 @@
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile",
-    "test": "node --test \"out/tests/**/*.test.js\"",
+    "test": "node --require ./test-setup.js --test \"out/tests/**/*.test.js\"",
+    "test:e2e": "npm run compile && node out/test/runTest.js",
     "lint": "eslint src --ext ts"
   },
   "devDependencies": {
     "@types/glob": "^8.1.0",
+    "@types/mocha": "^10.0.10",
     "@types/node": "^20.10.0",
     "@types/vscode": "^1.85.0",
     "@typescript-eslint/eslint-plugin": "^6.15.0",
     "@typescript-eslint/parser": "^6.15.0",
+    "@vscode/test-electron": "^2.5.2",
     "eslint": "^8.56.0",
     "glob": "^10.3.10",
+    "mocha": "^11.7.5",
     "typescript": "^5.3.3"
   },
   "dependencies": {

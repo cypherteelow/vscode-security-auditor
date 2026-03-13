@@ -111,26 +111,37 @@ class StaticScannerService {
 
 **Risk Calculation Algorithm**:
 ```
-Base Score = Σ(Severity Score × Confidence) for all findings
+weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight) for all findings
+finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + categoryBonus)))
 
-Severity Scores:
-- Critical: 25 points
-- High: 15 points
-- Medium: 8 points
-- Low: 3 points
-- Info: 1 point
+Severity Weights:
+- Critical: 25
+- High: 15
+- Medium: 8
+- Low: 3
+- Info: 1
 
-Multipliers:
-- Builtin extensions: × 0.5
-- Trusted publishers: × 0.7
-- Pre-release versions: × 1.2
+Finding Type Weights (recommended baseline, configurable):
+- CVE: 1.6
+- Behavioral: 1.3
+- Vulnerability (Non-CVE): 1.2
+- Over-Privileged: 0.75
+- Reputation: 0.5
+
+Characteristics Multiplier (compounded):
+- Built-in extensions: × 0.5
+- Trusted publishers (varies by securityAuditor.trustedVendorSensitivity):
+  - Strict: × 0.85
+  - Normal: × 0.7
+  - Lenient: × 0.6
+- Additional trusted-publisher discount (when no CVE or high-behavioral findings):
+  - Strict: × 0.9, Normal: × 0.7, Lenient: × 0.6
+- Pre-release versions (0.x): × 1.2
 
 Category Bonuses:
-- Multiple high-risk findings: +5 per additional finding
+- Multiple high-risk findings in same category: +5 per repeat above the first
 - Network + File Access: +10
 - Network + Credentials: +15
-
-Final Score = min(100, max(0, Base Score × Multipliers + Bonuses))
 ```
 
 **Risk Level Mapping**:
@@ -475,15 +486,22 @@ Modify `RiskAnalyzerService.calculateRiskScore()` to adjust:
   "securityAuditor.riskThreshold": "low"|"medium"|"high"|"critical",
   "securityAuditor.enableRuntimeMonitoring": boolean,
   "securityAuditor.enableAIMonitoring": boolean,
+  "securityAuditor.enableLiveCveChecks": boolean,
+  "securityAuditor.enableNvdCrossCheck": boolean,
+  "securityAuditor.enableOnlineReputation": boolean,
+  "securityAuditor.enableGitHubReputation": boolean,
   "securityAuditor.alertOnAllowlistedHighRisk": boolean,
   "securityAuditor.alertOnHighRisk": boolean,
   "securityAuditor.staleScanDays": number,
   "securityAuditor.scanCacheMaxAgeMinutes": number,
+  "securityAuditor.trustedVendorSensitivity": "strict"|"normal"|"lenient",
+  "securityAuditor.findingTypeWeights": { cve, vulnerability, overPrivileged, reputation, behavioral },
   "securityAuditor.blockedExtensions": string[],
   "securityAuditor.allowedExtensions": string[],
   "securityAuditor.suppressedFindings": object,
   "securityAuditor.reportHistoryFolders": string[],
-  "securityAuditor.reportArchiveFolder": string
+  "securityAuditor.reportArchiveFolder": string,
+  "securityAuditor.reportDetailedFindingTypes": string[]
 }
 ```
 

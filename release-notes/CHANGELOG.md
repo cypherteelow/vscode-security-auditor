@@ -6,6 +6,28 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 - Reserved for upcoming changes.
 
+## [0.3.5] - 2026-03-12
+
+### Added
+
+- All five risk levels (Safe, Low, Medium, High, Critical) now always display in Scan Results tree view even when a group has zero extensions.
+- All five finding type driver counts (CVE, Vulnerability, Over-Privileged, Behavioral, Reputation) shown in tree view group descriptions and tooltips.
+- Dedicated Vulnerability Findings, Behavioral Findings, and Reputation Findings detail sections added to all six report formats (JSON, Markdown, HTML, Executive Markdown, Executive HTML, Extension Report).
+- Scoring Methodology section embedded in every report format explaining severity weights, finding type weights, characteristics multiplier, category bonuses, and the final score formula.
+- JSON export now includes `vulnerabilityRegistry`, `behavioralRegistry`, and `reputationRegistry` arrays.
+
+### Changed
+
+- Tree view group items show all 5 finding type totals in the description line instead of only CVE and Over-Privileged counts.
+- Extension tooltip in tree view always displays Risk Drivers line and includes Vulnerability contribution in Score Breakdown.
+- Zero-count risk level groups render as non-expandable (collapsed state) instead of being hidden.
+- Documentation fully synchronized: ARCHITECTURE.md scoring formula corrected, PROJECT_SUMMARY.md metrics updated, DEVELOPMENT.md test coverage documented, USER_GUIDE.md scoring methodology added.
+
+### Fixed
+
+- Risk level groups that had zero extensions were previously hidden from Scan Results; now always visible for consistency.
+- Tree view group descriptions and tooltips showed only 2 of 5 finding types; now show all 5.
+
 ## [0.3.4] - 2026-03-10
 
 ### Added

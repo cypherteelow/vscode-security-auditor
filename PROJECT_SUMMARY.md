@@ -4,6 +4,17 @@
 
 This VSCode extension project has been successfully created according to the high-level requirements specification. The extension is a comprehensive security scanner and monitor for VSCode extensions.
 
+## 🆕 0.3.5 Incremental Delivery Summary
+
+Version 0.3.5 delivers complete finding type visibility across the tree view and all report formats, plus comprehensive scoring methodology documentation:
+
+- **All five risk levels always visible** in Scan Results tree view even when zero extensions exist in a group.
+- **All five finding type driver counts** displayed in tree view group descriptions and extension tooltips.
+- **Dedicated detail sections for Vulnerability, Behavioral, and Reputation findings** added to all six report formats (JSON, Markdown, HTML, Executive Markdown, Executive HTML, Extension Report).
+- **Scoring Methodology section** embedded in every report format explaining the complete formula, weights, and thresholds.
+- **JSON export expanded** with `vulnerabilityRegistry`, `behavioralRegistry`, and `reputationRegistry`.
+- **Documentation fully synchronized** across all files with corrected scoring formula, updated project metrics, complete test listing, and scoring methodology in the User Guide.
+
 ## 🆕 0.3.4 Incremental Delivery Summary
 
 Version 0.3.4 delivers a visual Extension Detail redesign, improved GitHub repository validation, updated branding, and expanded operator controls:
@@ -81,7 +92,10 @@ Beyond the initial project baseline, version 0.3.0 adds major capabilities:
 #### ✅ Comprehensive Reporting
 - **ReportGeneratorService**: Multi-format report generation
 - JSON, Markdown, and HTML exports
-- Executive summaries
+- Executive summaries (Markdown and HTML)
+- Extension-specific breakdown reports (Markdown and HTML)
+- All 5 finding types with dedicated detail sections: CVE, Vulnerability, Over-Privileged, Behavioral, Reputation
+- Scoring methodology explanation embedded in every report format
 - Audit trails
 - Compliance reports
 
@@ -107,9 +121,23 @@ BEYLIM VSC Scanner Extension/
 │   │   ├── runtimeMonitor.ts         ✅ Runtime monitoring
 │   │   └── reportGenerator.ts        ✅ Report generation
 │   ├── ui/
-│   │   └── securityTreeView.ts       ✅ UI component
+│   │   ├── commandPalette.ts         ✅ Command palette helpers
+│   │   ├── dashboardView.ts          ✅ Dashboard webview provider
+│   │   ├── securityTreeView.ts       ✅ Tree view provider
+│   │   └── treeGrouping.ts           ✅ Policy-aware grouping
 │   ├── utils/
-│   │   └── patterns.ts               ✅ Detection patterns
+│   │   ├── findingType.ts            ✅ Finding type utilities
+│   │   ├── http.ts                   ✅ HTTP/SSRF-safe helpers
+│   │   ├── patterns.ts               ✅ Detection patterns
+│   │   ├── suppressions.ts           ✅ Timed suppression model
+│   │   └── trustProfiles.ts          ✅ Trust profile definitions
+│   ├── tests/
+│   │   ├── findingType.test.ts       ✅ Finding type tests
+│   │   ├── httpValidation.test.ts    ✅ URL validation tests
+│   │   ├── reportGenerator.test.ts   ✅ Report generation tests
+│   │   ├── riskAnalyzer.test.ts      ✅ Risk scoring tests
+│   │   ├── suppressions.test.ts      ✅ Suppression model tests
+│   │   └── treeGrouping.test.ts      ✅ Tree grouping tests
 │   ├── extension.ts                  ✅ Main entry point
 │   └── types.ts                      ✅ Type definitions
 │
@@ -138,7 +166,9 @@ BEYLIM VSC Scanner Extension/
 │   └── BSA Release Notes V0.3.4.md    ✅ Detailed release notes
 ├── LICENSE                           ✅ MIT License
 ├── INSTALL.md                        ✅ Installation guide
-└── QUICK_REFERENCE.md                ✅ Quick reference
+├── QUICK_REFERENCE.md                ✅ Quick reference
+├── fix_findings.js                   ✅ Finding fix utility
+└── server/                           ✅ Optional server component
 ```
 
 ## 🎯 Requirements Coverage
@@ -204,7 +234,6 @@ BEYLIM VSC Scanner Extension/
 
 1. **Install Dependencies**:
    ```bash
-   cd "c:\work\BEYLIM VSC Scanner Extension"
    npm install
    ```
 
@@ -233,7 +262,7 @@ BEYLIM VSC Scanner Extension/
 
 2. **Install**:
    ```bash
-   code --install-extension vscode-security-auditor-0.3.0.vsix
+   code --install-extension vscode-security-auditor-0.3.5.vsix
    ```
 
 3. **Use**:
@@ -243,13 +272,15 @@ BEYLIM VSC Scanner Extension/
 
 ## 📊 Key Metrics
 
-- **Source Files**: 10 TypeScript files
-- **Documentation**: 7 comprehensive documents
-- **Lines of Code**: ~3,500+ lines
-- **Detection Patterns**: 40+ patterns
-- **Risk Categories**: 8 categories
-- **Commands**: 9 user commands
-- **Configuration Options**: 8 settings
+- **Source Files**: 17 TypeScript source files + 6 test files
+- **Test Coverage**: 83 tests across 22 suites, 0 failures
+- **Documentation**: 12+ comprehensive documents (guides, architecture, release notes)
+- **Detection Patterns**: 40+ patterns across 8 categories
+- **Finding Types**: 5 (CVE, Vulnerability, Over-Privileged, Behavioral, Reputation)
+- **Risk Levels**: 5 (Safe, Low, Medium, High, Critical)
+- **Commands**: 22 user commands
+- **Configuration Options**: 21 settings
+- **Report Formats**: 6 (JSON, Markdown, HTML, Executive Markdown, Executive HTML, Extension Report)
 
 ## 🔧 Technology Stack
 

@@ -1,6 +1,10 @@
 # BEYLIM VSC Scanner
 
-A comprehensive extension risk scanner for anyone using Visual Studio Code. BEYLIM VSC Scanner identifies malicious, unsafe, or high-risk VS Code extensions to help protect your environment, source code, credentials, and intellectual property.
+A security scanner for VS Code extensions — built for **individual developers** and **teams** alike. BEYLIM VSC Scanner detects CVEs, suspicious code patterns, over-privileged permissions, and behavioral anomalies in your installed extensions, helping you protect your environment, source code, credentials, and intellectual property.
+
+Whether you're a solo developer vetting your own extensions or a security team enforcing governance across an organization, BEYLIM gives you practical, evidence-based visibility and control.
+
+Learn more at [beylim.ca](https://beylim.ca/).
 
 ## 🔒 Overview
 
@@ -93,6 +97,15 @@ VS Code extensions operate with significant access to your workspace, files, cre
   - glossary of key terms
 - **NVD/OSV evidence model and telemetry remain aligned** with settings-verification output.
 
+## 🆕 Version 0.3.5 Highlights
+
+- **All five risk levels always visible** in Scan Results tree view — zero-count groups display as non-expandable instead of being hidden.
+- **All five finding type driver counts** (CVE, Vulnerability, Over-Privileged, Behavioral, Reputation) shown in tree view group descriptions and tooltips.
+- **Dedicated detail sections for all five finding types** in every report format: Vulnerability Findings, Behavioral Findings, and Reputation Findings join the existing CVE and Over-Privileged sections.
+- **Scoring Methodology section** embedded in every report format (JSON, Markdown, HTML, Executive, Extension) explaining the complete formula, weights, multipliers, and risk thresholds.
+- **JSON export expanded** with `vulnerabilityRegistry`, `behavioralRegistry`, and `reputationRegistry` arrays.
+- **Documentation fully synchronized** across ARCHITECTURE.md, PROJECT_SUMMARY.md, DEVELOPMENT.md, USER_GUIDE.md, CHANGELOG.md, and README.md.
+
 Detailed release narrative:
 
 - `release-notes/BSA Release Notes V0.3.4.md`
@@ -172,10 +185,8 @@ Access all commands via Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`):
 - **BEYLIM VSC Scanner: Export Extension Breakdown** - Save one extension's detailed report
 - **BEYLIM VSC Scanner: Refresh Extension List** - Refresh the extension list
 - **BEYLIM VSC Scanner: View Extension Details** - Open visual technical breakdown with risk ring, community intelligence, and grouped findings
-- **BEYLIM VSC Scanner: Block Extension** - Add extension to blocklist
-- **BEYLIM VSC Scanner: Allow Extension** - Add extension to allowlist
-- **BEYLIM VSC Scanner: Manage Allowlist** - View current allowlisted extensions and add/remove entries interactively
-- **BEYLIM VSC Scanner: Manage Blocklist** - View current blocklisted extensions and add/remove entries interactively
+- **BEYLIM VSC Scanner: Block Extension** - Open checklist to add or remove blocked extensions
+- **BEYLIM VSC Scanner: Allow Extension** - Open checklist to add or remove allowed extensions
 - **BEYLIM VSC Scanner: Show Risk Trend View** - View movement and deltas since prior scans
 - **BEYLIM VSC Scanner: Suppress Finding (Timed)** - Suppress validated false positives until expiry
 - **BEYLIM VSC Scanner: How Scanning Works** - Open a deep-dive explainer for pipeline, scoring logic, section scope, and glossary
@@ -457,16 +468,17 @@ Each security finding includes:
 
 ## 🛠️ Use Cases
 
-### For Developers
+### For Individual Developers
 - Audit your personal extensions before using them
 - Identify extensions that may access your credentials
 - Monitor which extensions communicate with external services
-- Ensure compliance with company security policies
+- Make informed decisions about which extensions to trust
+- Stay ahead of newly discovered CVEs in your extension stack
 
 ### For Security Teams
 - Establish centralized extension governance
 - Monitor extension usage across development teams
-- Enforce security policies
+- Enforce security policies with allow/block lists
 - Generate compliance reports
 - Detect rogue or malicious extensions
 
@@ -476,6 +488,7 @@ Each security finding includes:
 - Monitor AI-powered coding assistants
 - Audit extension permissions and capabilities
 - Generate executive security reports
+- Ensure compliance with company security policies
 
 ## 📖 Best Practices
 
@@ -513,11 +526,12 @@ Each security finding includes:
 ### Risk Scoring Algorithm
 
 Risk scores are calculated using:
-- **Finding Severity**: Critical (25 pts), High (15 pts), Medium (8 pts), Low (3 pts)
-- **Confidence Multiplier**: Each finding's confidence score (0-1)
-- **Category Bonuses**: Multiple high-risk findings in the same category
-- **Combination Penalties**: Certain finding combinations (e.g., network + file access)
-- **Extension Characteristics**: Publisher reputation, builtin status, version
+- **Finding Severity Weight**: Critical (25), High (15), Medium (8), Low (3), Info (1)
+- **Confidence Multiplier**: Each finding's confidence score (0–1)
+- **Finding Type Weight**: CVE (1.6), Behavioral (1.3), Vulnerability (1.2), Over-Privileged (0.75), Reputation (0.5) — configurable via `securityAuditor.findingTypeWeights`
+- **Characteristics Multiplier**: Built-in (× 0.5), trusted publisher (varies by `trustedVendorSensitivity`: strict 0.85, normal 0.7, lenient 0.6), pre-release 0.x (× 1.2)
+- **Category Bonuses**: Network + file access (+10), network + credentials (+15), repeated high-risk categories (+5 per additional)
+- **Formula**: `finalScore = round(min(100, max(0, Σ(severity × confidence × typeWeight) × characteristicsMultiplier + categoryBonus)))`
 
 ### Performance Considerations
 
@@ -553,7 +567,7 @@ Risk scores are calculated using:
 
 ## 🤝 Contributing
 
-This extension is designed for enterprise security monitoring. For issues, feature requests, or contributions, please refer to the project repository.
+This extension is designed for individual developers and enterprise security monitoring. For issues, feature requests, or contributions, please refer to the project repository.
 
 ## 📄 License
 
@@ -561,13 +575,10 @@ See LICENSE file for details.
 
 ## 🔗 Resources
 
+- [beylim.ca](https://beylim.ca/)
 - [VSCode Extension Security Best Practices](https://code.visualstudio.com/api/references/extension-manifest)
 - [OWASP Secure Coding Practices](https://owasp.org/www-project-secure-coding-practices-quick-reference-guide/)
 - [CWE - Common Weakness Enumeration](https://cwe.mitre.org/)
-
-## 📞 Support
-
-For support, security concerns, or feature requests, contact your security team or administrator.
 
 ---
 

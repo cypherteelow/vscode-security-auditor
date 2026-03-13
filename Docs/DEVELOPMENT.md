@@ -38,7 +38,8 @@ When extending scanner behavior, validate all three surfaces together:
 
 1. **Clone the repository**:
 ```bash
-cd "c:\work\BEYLIM VSC Scanner Extension"
+git clone <repository-url>
+cd vscode-security-auditor
 ```
 
 2. **Install dependencies**:
@@ -88,7 +89,12 @@ BEYLIM VSC Scanner Extension/
 │   │   ├── suppressions.ts          # Timed suppression model
 │   │   └── trustProfiles.ts         # Trust profile definitions
 │   ├── tests/
-│   │   └── treeGrouping.test.ts     # Policy grouping tests
+│   │   ├── findingType.test.ts       # Finding type resolution tests
+│   │   ├── httpValidation.test.ts    # URL validation / SSRF tests
+│   │   ├── reportGenerator.test.ts   # Report generation tests
+│   │   ├── riskAnalyzer.test.ts      # Risk scoring tests
+│   │   ├── suppressions.test.ts      # Suppression model tests
+│   │   └── treeGrouping.test.ts      # Policy grouping tests
 │   ├── extension.ts                 # Main entry point
 │   └── types.ts                     # TypeScript type definitions
 ├── out/                     # Compiled JavaScript (generated)
@@ -318,27 +324,25 @@ export class ReportGeneratorService {
    - Builtin extensions
    - Newly installed extensions
 
-### Unit Testing (Future)
+### Unit Testing
 
-Create test files in `src/test/`:
+The project has a comprehensive test suite using Node.js built-in test runner (`node:test`). Tests are in `src/tests/`:
 
-```typescript
-import * as assert from 'assert';
-import { RiskAnalyzerService } from '../services/riskAnalyzer';
-
-suite('Risk Analyzer Tests', () => {
-  test('Calculate Risk Score', () => {
-    const analyzer = new RiskAnalyzerService();
-    const score = analyzer.calculateRiskScore(extensionInfo, findings);
-    assert.strictEqual(score >= 0 && score <= 100, true);
-  });
-});
-```
+- **findingType.test.ts**: Finding type resolution and counting
+- **httpValidation.test.ts**: URL validation, SSRF protection, blocked hosts/protocols
+- **reportGenerator.test.ts**: Audit report generation and risk distribution
+- **riskAnalyzer.test.ts**: Risk scoring, severity weights, finding type weights, characteristics multiplier, category bonuses, adversarial inputs, scan comparison
+- **suppressions.test.ts**: Suppression config parsing, expiry cleanup, upsert
+- **treeGrouping.test.ts**: Policy-aware grouping, allowlist/blocklist handling
 
 Run tests:
 ```bash
 npm test
 ```
+
+Current status: **83 tests across 22 suites, 0 failures**.
+
+Test infrastructure uses `test-setup.js` which preloads `__mocks__/vscode.js` to provide mock VS Code API in the Node.js test runner. Tests use `setConfigOverride()` / `resetConfig()` for setting-dependent scenarios.
 
 ## Code Standards
 

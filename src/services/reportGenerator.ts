@@ -41,6 +41,19 @@ interface ExtensionOverPrivilegedDetailRow extends OverPrivilegedDetailRow {
   extensionId: string;
 }
 
+interface GenericFindingDetailRow {
+  severity: string;
+  title: string;
+  description: string;
+  evidence: string;
+  recommendation: string;
+}
+
+interface ExtensionGenericFindingDetailRow extends GenericFindingDetailRow {
+  extensionName: string;
+  extensionId: string;
+}
+
 interface ExtensionFindingCountRow {
   extensionName: string;
   extensionId: string;
@@ -144,6 +157,9 @@ export class ReportGeneratorService {
     const severityCounts = this.getSeverityCounts(report.findings);
     const cveRows = this.collectReportCveRows(report);
     const overPrivilegedRows = this.collectReportOverPrivilegedRows(report);
+    const vulnerabilityRows = this.collectReportGenericFindingRows(report, FindingType.VULNERABILITY);
+    const behavioralRows = this.collectReportGenericFindingRows(report, FindingType.BEHAVIORAL);
+    const reputationRows = this.collectReportGenericFindingRows(report, FindingType.REPUTATION);
     const cveSeverityCounts = this.getSeverityCountsFromRows(cveRows);
     const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
     const detailedTypeFilter = this.getDetailedFindingTypeFilter();
@@ -180,6 +196,21 @@ export class ReportGeneratorService {
       recommendation: row.recommendation
     }));
 
+    const mapGenericRows = (rows: ExtensionGenericFindingDetailRow[], typeLabel: string) => rows.map(row => ({
+      findingType: typeLabel,
+      extensionName: row.extensionName,
+      extensionId: row.extensionId,
+      severity: row.severity,
+      title: row.title,
+      explanation: row.description,
+      evidence: row.evidence,
+      recommendation: row.recommendation
+    }));
+
+    const vulnerabilityRegistry = mapGenericRows(vulnerabilityRows, this.findingTypeLabel(FindingType.VULNERABILITY));
+    const behavioralRegistry = mapGenericRows(behavioralRows, this.findingTypeLabel(FindingType.BEHAVIORAL));
+    const reputationRegistry = mapGenericRows(reputationRows, this.findingTypeLabel(FindingType.REPUTATION));
+
     // Convert Map to object for JSON serialization
     const reportData = {
       ...report,
@@ -190,7 +221,10 @@ export class ReportGeneratorService {
       detailedFindingTypeFilter: this.formatDetailedFindingTypeFilter(detailedTypeFilter),
       detailedFindings,
       cveRegistry,
-      overPrivilegedRegistry
+      overPrivilegedRegistry,
+      vulnerabilityRegistry,
+      behavioralRegistry,
+      reputationRegistry
     };
 
     return JSON.stringify(reportData, null, 2);
@@ -204,6 +238,9 @@ export class ReportGeneratorService {
     const findingSeverityCounts = this.getSeverityCounts(report.findings);
     const cveRows = this.collectReportCveRows(report);
     const overPrivilegedRows = this.collectReportOverPrivilegedRows(report);
+    const vulnerabilityRows = this.collectReportGenericFindingRows(report, FindingType.VULNERABILITY);
+    const behavioralRows = this.collectReportGenericFindingRows(report, FindingType.BEHAVIORAL);
+    const reputationRows = this.collectReportGenericFindingRows(report, FindingType.REPUTATION);
     const detailedTypeFilter = this.getDetailedFindingTypeFilter();
     const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
     const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
@@ -344,6 +381,51 @@ export class ReportGeneratorService {
       md += '\n';
     }
 
+    md += '## Vulnerability Findings (Non-CVE)\n\n';
+    if (!detailedTypeFilter.has(FindingType.VULNERABILITY)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.VULNERABILITY);
+    } else if (vulnerabilityRows.length === 0) {
+      md += '- No non-CVE vulnerability findings were detected.\n\n';
+    } else {
+      const vulnerabilityRowsDetailed = this.filterGenericRowsByDetailedType(vulnerabilityRows, detailedTypeFilter, FindingType.VULNERABILITY);
+      md += '| Severity | Extension | Extension ID | Finding | Explanation | Recommendation |\n';
+      md += '|---|---|---|---|---|---|\n';
+      for (const row of vulnerabilityRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} | ${this.markdownCell(row.recommendation)} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Behavioral Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.BEHAVIORAL)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.BEHAVIORAL);
+    } else if (behavioralRows.length === 0) {
+      md += '- No behavioral findings were detected.\n\n';
+    } else {
+      const behavioralRowsDetailed = this.filterGenericRowsByDetailedType(behavioralRows, detailedTypeFilter, FindingType.BEHAVIORAL);
+      md += '| Severity | Extension | Extension ID | Finding | Explanation | Recommendation |\n';
+      md += '|---|---|---|---|---|---|\n';
+      for (const row of behavioralRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} | ${this.markdownCell(row.recommendation)} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Reputation Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.REPUTATION)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.REPUTATION);
+    } else if (reputationRows.length === 0) {
+      md += '- No reputation findings were detected.\n\n';
+    } else {
+      const reputationRowsDetailed = this.filterGenericRowsByDetailedType(reputationRows, detailedTypeFilter, FindingType.REPUTATION);
+      md += '| Severity | Extension | Extension ID | Finding | Explanation | Recommendation |\n';
+      md += '|---|---|---|---|---|---|\n';
+      for (const row of reputationRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} | ${this.markdownCell(row.recommendation)} |\n`;
+      }
+      md += '\n';
+    }
+
     md += '## Recommendations\n\n';
     for (const rec of report.recommendations) {
       md += `- ${rec}\n`;
@@ -352,7 +434,9 @@ export class ReportGeneratorService {
     md += '\n## Summary Statistics\n\n';
     md += `- **Total Findings:** ${report.findings.length}\n`;
     md += `- **CVE Findings Listed:** ${cveRowsDetailed.length}\n`;
-    md += `- **Over-Privileged Findings Listed:** ${overPrivilegedRowsDetailed.length}\n`;
+    md += `- **Over-Privileged Findings Listed:** ${overPrivilegedRowsDetailed.length}\n\n`;
+
+    md += this.getScoringMethodologyMarkdown();
 
     return md;
   }
@@ -368,6 +452,9 @@ export class ReportGeneratorService {
     const medium = scanResults.filter(r => r.riskLevel === RiskLevel.MEDIUM).length;
     const cveRows = this.collectCveRowsFromScanResults(scanResults);
     const overPrivilegedRows = this.collectOverPrivilegedRowsFromScanResults(scanResults);
+    const vulnerabilityRows = this.collectGenericFindingRowsFromScanResults(scanResults, FindingType.VULNERABILITY);
+    const behavioralRows = this.collectGenericFindingRowsFromScanResults(scanResults, FindingType.BEHAVIORAL);
+    const reputationRows = this.collectGenericFindingRowsFromScanResults(scanResults, FindingType.REPUTATION);
     const detailedTypeFilter = this.getDetailedFindingTypeFilter();
     const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
     const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
@@ -490,6 +577,51 @@ export class ReportGeneratorService {
       md += '\n';
     }
 
+    md += '## Vulnerability Findings (Non-CVE)\n\n';
+    if (!detailedTypeFilter.has(FindingType.VULNERABILITY)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.VULNERABILITY);
+    } else if (vulnerabilityRows.length === 0) {
+      md += '- No non-CVE vulnerability findings were detected in this scan.\n\n';
+    } else {
+      const vulnRowsDetailed = this.filterGenericRowsByDetailedType(vulnerabilityRows, detailedTypeFilter, FindingType.VULNERABILITY);
+      md += '| Severity | Extension | Extension ID | Finding | Explanation |\n';
+      md += '|---|---|---|---|---|\n';
+      for (const row of vulnRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Behavioral Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.BEHAVIORAL)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.BEHAVIORAL);
+    } else if (behavioralRows.length === 0) {
+      md += '- No behavioral findings were detected in this scan.\n\n';
+    } else {
+      const behavRowsDetailed = this.filterGenericRowsByDetailedType(behavioralRows, detailedTypeFilter, FindingType.BEHAVIORAL);
+      md += '| Severity | Extension | Extension ID | Finding | Explanation |\n';
+      md += '|---|---|---|---|---|\n';
+      for (const row of behavRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Reputation Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.REPUTATION)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.REPUTATION);
+    } else if (reputationRows.length === 0) {
+      md += '- No reputation findings were detected in this scan.\n\n';
+    } else {
+      const repRowsDetailed = this.filterGenericRowsByDetailedType(reputationRows, detailedTypeFilter, FindingType.REPUTATION);
+      md += '| Severity | Extension | Extension ID | Finding | Explanation |\n';
+      md += '|---|---|---|---|---|\n';
+      for (const row of repRowsDetailed) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} |\n`;
+      }
+      md += '\n';
+    }
+
     md += '## Update Gaps\n\n';
     if (updateGaps.length === 0) {
       md += '- No update gaps detected from Marketplace signals.\n\n';
@@ -512,7 +644,9 @@ export class ReportGeneratorService {
       md += '- **Hygiene:** Plan controlled updates for extensions behind latest secure versions.\n';
     }
     md += '- **Governance:** Expand allowlist coverage to approved extensions used by development teams.\n';
-    md += '- **Monitoring:** Keep live CVE and online intelligence enabled for continuous visibility.\n';
+    md += '- **Monitoring:** Keep live CVE and online intelligence enabled for continuous visibility.\n\n';
+
+    md += this.getScoringMethodologyMarkdown();
 
     return md;
   }
@@ -528,6 +662,9 @@ export class ReportGeneratorService {
     const medium = scanResults.filter(r => r.riskLevel === RiskLevel.MEDIUM).length;
     const cveRows = this.collectCveRowsFromScanResults(scanResults);
     const overPrivilegedRows = this.collectOverPrivilegedRowsFromScanResults(scanResults);
+    const vulnerabilityRows = this.collectGenericFindingRowsFromScanResults(scanResults, FindingType.VULNERABILITY);
+    const behavioralRows = this.collectGenericFindingRowsFromScanResults(scanResults, FindingType.BEHAVIORAL);
+    const reputationRows = this.collectGenericFindingRowsFromScanResults(scanResults, FindingType.REPUTATION);
     const detailedTypeFilter = this.getDetailedFindingTypeFilter();
     const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
     const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
@@ -672,6 +809,87 @@ export class ReportGeneratorService {
         </tbody>
       </table>`
       : '<div class="empty-state">No over-privileged findings were detected in this scan.</div>';
+
+    const vulnerabilityRegistryMarkup = !detailedTypeFilter.has(FindingType.VULNERABILITY)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.VULNERABILITY)
+      : vulnerabilityRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${vulnerabilityRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No non-CVE vulnerability findings were detected in this scan.</div>';
+
+    const behavioralRegistryMarkup = !detailedTypeFilter.has(FindingType.BEHAVIORAL)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.BEHAVIORAL)
+      : behavioralRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${behavioralRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No behavioral findings were detected in this scan.</div>';
+
+    const reputationRegistryMarkup = !detailedTypeFilter.has(FindingType.REPUTATION)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.REPUTATION)
+      : reputationRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${reputationRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No reputation findings were detected in this scan.</div>';
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -1102,6 +1320,23 @@ export class ReportGeneratorService {
       <h2 class="panel-title">Over-Privileged Findings</h2>
       ${overPrivilegedRegistryMarkup}
     </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Vulnerability Findings (Non-CVE)</h2>
+      ${vulnerabilityRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Behavioral Findings</h2>
+      ${behavioralRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Reputation Findings</h2>
+      ${reputationRegistryMarkup}
+    </section>
+
+    ${this.getScoringMethodologyHtml()}
   </main>
 </body>
 </html>`;
@@ -1118,6 +1353,9 @@ export class ReportGeneratorService {
     const typeCounts = countFindingsByType(extensionFindings);
     const cveRows = this.collectCveRows(extensionFindings);
     const overPrivilegedRows = this.collectOverPrivilegedRows(extensionFindings);
+    const vulnerabilityRows = this.collectGenericFindingRows(extensionFindings, FindingType.VULNERABILITY);
+    const behavioralRows = this.collectGenericFindingRows(extensionFindings, FindingType.BEHAVIORAL);
+    const reputationRows = this.collectGenericFindingRows(extensionFindings, FindingType.REPUTATION);
     const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
     const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
     const severityCounts = this.getSeverityCounts(extensionFindings);
@@ -1252,6 +1490,50 @@ export class ReportGeneratorService {
       md += '\n';
     }
 
+    md += '## Vulnerability Findings (Non-CVE)\n\n';
+    if (!detailedTypeFilter.has(FindingType.VULNERABILITY)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.VULNERABILITY);
+    } else if (vulnerabilityRows.length === 0) {
+      md += '- No non-CVE vulnerability findings were detected for this extension.\n\n';
+    } else {
+      md += '| Severity | Finding | Explanation | Recommendation |\n';
+      md += '|---|---|---|---|\n';
+      for (const row of vulnerabilityRows) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} | ${this.markdownCell(row.recommendation)} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Behavioral Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.BEHAVIORAL)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.BEHAVIORAL);
+    } else if (behavioralRows.length === 0) {
+      md += '- No behavioral findings were detected for this extension.\n\n';
+    } else {
+      md += '| Severity | Finding | Explanation | Recommendation |\n';
+      md += '|---|---|---|---|\n';
+      for (const row of behavioralRows) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} | ${this.markdownCell(row.recommendation)} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += '## Reputation Findings\n\n';
+    if (!detailedTypeFilter.has(FindingType.REPUTATION)) {
+      md += this.detailedTypeFilteredMarkdownMessage(FindingType.REPUTATION);
+    } else if (reputationRows.length === 0) {
+      md += '- No reputation findings were detected for this extension.\n\n';
+    } else {
+      md += '| Severity | Finding | Explanation | Recommendation |\n';
+      md += '|---|---|---|---|\n';
+      for (const row of reputationRows) {
+        md += `| ${this.markdownSeverityLabel(row.severity)} | ${this.markdownCell(row.title)} | ${this.markdownCell(row.description)} | ${this.markdownCell(row.recommendation)} |\n`;
+      }
+      md += '\n';
+    }
+
+    md += this.getScoringMethodologyMarkdown();
+
     md += '## Detailed Findings\n\n';
     if (extensionFindings.length === 0) {
       md += '- No findings detected for this extension.\n';
@@ -1301,6 +1583,9 @@ export class ReportGeneratorService {
     const typeCounts = countFindingsByType(extensionFindings);
     const cveRows = this.collectCveRows(extensionFindings);
     const overPrivilegedRows = this.collectOverPrivilegedRows(extensionFindings);
+    const vulnerabilityRows = this.collectGenericFindingRows(extensionFindings, FindingType.VULNERABILITY);
+    const behavioralRows = this.collectGenericFindingRows(extensionFindings, FindingType.BEHAVIORAL);
+    const reputationRows = this.collectGenericFindingRows(extensionFindings, FindingType.REPUTATION);
     const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
     const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
     const severityCounts = this.getSeverityCounts(extensionFindings);
@@ -1521,6 +1806,81 @@ export class ReportGeneratorService {
         </tbody>
       </table>`
       : '<div class="empty-state">No over-privileged findings were detected for this extension.</div>';
+
+    const vulnerabilityRegistryMarkup = !detailedTypeFilter.has(FindingType.VULNERABILITY)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.VULNERABILITY)
+      : vulnerabilityRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${vulnerabilityRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${this.escapeHtml(row.recommendation)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No non-CVE vulnerability findings were detected for this extension.</div>';
+
+    const behavioralRegistryMarkup = !detailedTypeFilter.has(FindingType.BEHAVIORAL)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.BEHAVIORAL)
+      : behavioralRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${behavioralRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${this.escapeHtml(row.recommendation)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No behavioral findings were detected for this extension.</div>';
+
+    const reputationRegistryMarkup = !detailedTypeFilter.has(FindingType.REPUTATION)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.REPUTATION)
+      : reputationRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${reputationRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${this.escapeHtml(row.recommendation)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No reputation findings were detected for this extension.</div>';
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -1866,6 +2226,21 @@ export class ReportGeneratorService {
     </section>
 
     <section class="panel">
+      <h2 class="panel-title">Vulnerability Findings (Non-CVE)</h2>
+      ${vulnerabilityRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Behavioral Findings</h2>
+      ${behavioralRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Reputation Findings</h2>
+      ${reputationRegistryMarkup}
+    </section>
+
+    <section class="panel">
       <h2 class="panel-title">Risk Score Breakdown</h2>
       ${scoreBreakdownMarkup}
     </section>
@@ -1874,6 +2249,8 @@ export class ReportGeneratorService {
       <h2 class="panel-title">Detailed Findings</h2>
       <div class="finding-list">${findingMarkup}</div>
     </section>
+
+    ${this.getScoringMethodologyHtml()}
   </main>
 </body>
 </html>`;
@@ -1892,6 +2269,9 @@ export class ReportGeneratorService {
     const findingSeverityCounts = this.getSeverityCounts(report.findings);
     const cveRows = this.collectReportCveRows(report);
     const overPrivilegedRows = this.collectReportOverPrivilegedRows(report);
+    const vulnerabilityRows = this.collectReportGenericFindingRows(report, FindingType.VULNERABILITY);
+    const behavioralRows = this.collectReportGenericFindingRows(report, FindingType.BEHAVIORAL);
+    const reputationRows = this.collectReportGenericFindingRows(report, FindingType.REPUTATION);
     const detailedTypeFilter = this.getDetailedFindingTypeFilter();
     const cveRowsDetailed = this.filterCveRowsByDetailedType(cveRows, detailedTypeFilter);
     const overPrivilegedRowsDetailed = this.filterOverPrivilegedRowsByDetailedType(overPrivilegedRows, detailedTypeFilter);
@@ -2091,6 +2471,93 @@ export class ReportGeneratorService {
         </tbody>
       </table>`
       : '<div class="empty-state">No over-privileged findings were detected in this report.</div>';
+
+    const vulnerabilityRegistryMarkup = !detailedTypeFilter.has(FindingType.VULNERABILITY)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.VULNERABILITY)
+      : vulnerabilityRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${vulnerabilityRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${this.escapeHtml(row.recommendation)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No non-CVE vulnerability findings were detected in this report.</div>';
+
+    const behavioralRegistryMarkup = !detailedTypeFilter.has(FindingType.BEHAVIORAL)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.BEHAVIORAL)
+      : behavioralRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${behavioralRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${this.escapeHtml(row.recommendation)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No behavioral findings were detected in this report.</div>';
+
+    const reputationRegistryMarkup = !detailedTypeFilter.has(FindingType.REPUTATION)
+      ? this.detailedTypeFilteredHtmlMessage(FindingType.REPUTATION)
+      : reputationRows.length > 0
+      ? `
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Severity</th>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Explanation</th>
+            <th>Recommendation</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${reputationRows.map(row => `
+            <tr>
+              <td>${this.severityBadgeHtml(row.severity)}</td>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.title)}</td>
+              <td>${this.escapeHtml(row.description)}</td>
+              <td>${this.escapeHtml(row.recommendation)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+      : '<div class="empty-state">No reputation findings were detected in this report.</div>';
 
     return `<!DOCTYPE html>
 <html lang="en">
@@ -2720,12 +3187,29 @@ export class ReportGeneratorService {
       ${overPrivilegedRegistryMarkup}
     </section>
 
+    <section class="panel">
+      <h2 class="panel-title">Vulnerability Findings (Non-CVE)</h2>
+      ${vulnerabilityRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Behavioral Findings</h2>
+      ${behavioralRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">Reputation Findings</h2>
+      ${reputationRegistryMarkup}
+    </section>
+
     <section class="panel recommendations">
       <h2 class="panel-title">Recommended Actions</h2>
       <ul class="recommendations-list">
         ${recommendationMarkup}
       </ul>
     </section>
+
+    ${this.getScoringMethodologyHtml()}
   </main>
 </body>
 </html>`;
@@ -2775,6 +3259,121 @@ export class ReportGeneratorService {
 
   private getSeverityTotal(counts: SeverityCounts): number {
     return counts.critical + counts.high + counts.medium + counts.low + counts.info;
+  }
+
+  private getScoringMethodologyMarkdown(): string {
+    let md = '## Scoring Methodology\n\n';
+    md += 'Each extension\'s risk score (0–100) is calculated using a weighted formula that considers finding severity, finding type, extension characteristics, and activity-category bonuses.\n\n';
+
+    md += '### Severity Weights\n\n';
+    md += '| Severity | Weight |\n';
+    md += '|---|---:|\n';
+    md += '| Critical | 25 |\n';
+    md += '| High | 15 |\n';
+    md += '| Medium | 8 |\n';
+    md += '| Low | 3 |\n';
+    md += '| Info | 1 |\n\n';
+
+    md += '### Finding Type Weights\n\n';
+    md += '| Finding Type | Multiplier |\n';
+    md += '|---|---:|\n';
+    md += '| CVE | 1.6 |\n';
+    md += '| Behavioral | 1.3 |\n';
+    md += '| Vulnerability (Non-CVE) | 1.2 |\n';
+    md += '| Over-Privileged | 0.75 |\n';
+    md += '| Reputation | 0.5 |\n\n';
+
+    md += '### Characteristics Multiplier\n\n';
+    md += 'The weighted finding score is further adjusted by an extension characteristics multiplier:\n\n';
+    md += '- **Built-in extensions:** 0.5x (lower risk because they are curated by VS Code).\n';
+    md += '- **Trusted publisher:** Varies by sensitivity setting — Strict: 0.85x, Normal: 0.7x, Lenient: 0.6x. An additional trust discount applies when the extension has no CVE or high-behavioral findings.\n';
+    md += '- **Pre-release (version < 1.0):** 1.2x (higher risk due to immaturity).\n\n';
+
+    md += '### Category Bonuses\n\n';
+    md += 'Additional points are added based on risky activity-category combinations:\n\n';
+    md += '- **Network + File system access:** +10 points.\n';
+    md += '- **Network + Credential handling:** +15 points.\n';
+    md += '- **Repeated high-risk categories:** +5 points per repeat above the first.\n\n';
+
+    md += '### Final Score Formula\n\n';
+    md += '```\n';
+    md += 'weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight)\n';
+    md += 'finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + categoryBonus)))\n';
+    md += '```\n\n';
+
+    md += '### Risk Level Thresholds\n\n';
+    md += '| Risk Level | Score Range |\n';
+    md += '|---|---|\n';
+    md += '| Safe | 0 – 19 |\n';
+    md += '| Low | 20 – 39 |\n';
+    md += '| Medium | 40 – 59 |\n';
+    md += '| High | 60 – 79 |\n';
+    md += '| Critical | 80 – 100 |\n\n';
+
+    return md;
+  }
+
+  private getScoringMethodologyHtml(): string {
+    return `
+    <section class="panel">
+      <h2 class="panel-title">Scoring Methodology</h2>
+      <p>Each extension's risk score (0–100) is calculated using a weighted formula that considers finding severity, finding type, extension characteristics, and activity-category bonuses.</p>
+
+      <h3 class="panel-title" style="margin-top:14px">Severity Weights</h3>
+      <table class="registry-table">
+        <thead><tr><th>Severity</th><th>Weight</th></tr></thead>
+        <tbody>
+          <tr><td>Critical</td><td>25</td></tr>
+          <tr><td>High</td><td>15</td></tr>
+          <tr><td>Medium</td><td>8</td></tr>
+          <tr><td>Low</td><td>3</td></tr>
+          <tr><td>Info</td><td>1</td></tr>
+        </tbody>
+      </table>
+
+      <h3 class="panel-title" style="margin-top:14px">Finding Type Weights</h3>
+      <table class="registry-table">
+        <thead><tr><th>Finding Type</th><th>Multiplier</th></tr></thead>
+        <tbody>
+          <tr><td>CVE</td><td>1.6</td></tr>
+          <tr><td>Behavioral</td><td>1.3</td></tr>
+          <tr><td>Vulnerability (Non-CVE)</td><td>1.2</td></tr>
+          <tr><td>Over-Privileged</td><td>0.75</td></tr>
+          <tr><td>Reputation</td><td>0.5</td></tr>
+        </tbody>
+      </table>
+
+      <h3 class="panel-title" style="margin-top:14px">Characteristics Multiplier</h3>
+      <p>The weighted finding score is further adjusted by an extension characteristics multiplier:</p>
+      <ul>
+        <li><strong>Built-in extensions:</strong> 0.5x (lower risk because they are curated by VS Code).</li>
+        <li><strong>Trusted publisher:</strong> Varies by sensitivity — Strict: 0.85x, Normal: 0.7x, Lenient: 0.6x. Additional trust discount when no CVE or high-behavioral findings.</li>
+        <li><strong>Pre-release (version &lt; 1.0):</strong> 1.2x (higher risk due to immaturity).</li>
+      </ul>
+
+      <h3 class="panel-title" style="margin-top:14px">Category Bonuses</h3>
+      <ul>
+        <li><strong>Network + File system access:</strong> +10 points.</li>
+        <li><strong>Network + Credential handling:</strong> +15 points.</li>
+        <li><strong>Repeated high-risk categories:</strong> +5 points per repeat above the first.</li>
+      </ul>
+
+      <h3 class="panel-title" style="margin-top:14px">Final Score Formula</h3>
+      <pre style="background:#edf4fb;padding:10px;border-radius:8px;font-size:12px;overflow-x:auto">weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight)
+finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + categoryBonus)))</pre>
+
+      <h3 class="panel-title" style="margin-top:14px">Risk Level Thresholds</h3>
+      <table class="registry-table">
+        <thead><tr><th>Risk Level</th><th>Score Range</th></tr></thead>
+        <tbody>
+          <tr><td>Safe</td><td>0 – 19</td></tr>
+          <tr><td>Low</td><td>20 – 39</td></tr>
+          <tr><td>Medium</td><td>40 – 59</td></tr>
+          <tr><td>High</td><td>60 – 79</td></tr>
+          <tr><td>Critical</td><td>80 – 100</td></tr>
+        </tbody>
+      </table>
+    </section>`;
   }
 
   private getDefaultDetailedFindingTypes(): FindingType[] {
@@ -3001,6 +3600,51 @@ export class ReportGeneratorService {
     }
 
     return rows.sort((a, b) => this.severityRank(a.severity) - this.severityRank(b.severity));
+  }
+
+  private collectGenericFindingRows(findings: SecurityFinding[], type: FindingType): GenericFindingDetailRow[] {
+    return findings
+      .filter(finding => resolveFindingType(finding) === type)
+      .sort((a, b) => this.severityRank(a.severity) - this.severityRank(b.severity))
+      .map(finding => ({
+        severity: finding.severity,
+        title: finding.title,
+        description: finding.description,
+        evidence: finding.evidence,
+        recommendation: finding.recommendation
+      }));
+  }
+
+  private collectGenericFindingRowsFromScanResults(scanResults: ScanResult[], type: FindingType): ExtensionGenericFindingDetailRow[] {
+    const rows: ExtensionGenericFindingDetailRow[] = [];
+
+    for (const result of scanResults) {
+      for (const row of this.collectGenericFindingRows(result.findings, type)) {
+        rows.push({
+          ...row,
+          extensionName: result.extensionInfo.displayName,
+          extensionId: result.extensionInfo.id
+        });
+      }
+    }
+
+    return rows.sort((a, b) => this.severityRank(a.severity) - this.severityRank(b.severity));
+  }
+
+  private collectReportGenericFindingRows(report: AuditReport, type: FindingType): ExtensionGenericFindingDetailRow[] {
+    if (report.scanResults && report.scanResults.length > 0) {
+      return this.collectGenericFindingRowsFromScanResults(report.scanResults, type);
+    }
+
+    return this.collectGenericFindingRows(report.findings, type).map(row => ({
+      ...row,
+      extensionName: 'Unknown extension',
+      extensionId: 'unknown-extension'
+    }));
+  }
+
+  private filterGenericRowsByDetailedType(rows: ExtensionGenericFindingDetailRow[], filter: Set<FindingType>, type: FindingType): ExtensionGenericFindingDetailRow[] {
+    return filter.has(type) ? rows : [];
   }
 
   private extractCveId(finding: SecurityFinding): string | undefined {

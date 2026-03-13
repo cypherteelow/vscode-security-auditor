@@ -13,5 +13,15 @@ Docs/**
 dashboard/**
 server/**
 *.vsix
+release-notes/**
+__mocks__/**
+test-setup.js
+fix_findings.js
+fix_findings.js.map
+PROJECT_SUMMARY.md
+QUICK_REFERENCE.md
+INSTALL.md
+package-lock.json
+.github/**
 
 !node_modules/semver/**

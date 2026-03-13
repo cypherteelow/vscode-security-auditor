@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
 import { ExtensionInfo } from '../types';
+import { logInfo, logError } from '../utils/logger';
 
 /**
  * Service for discovering and enumerating installed VSCode extensions
@@ -13,7 +14,7 @@ export class ExtensionDiscoveryService {
    * Discover all installed extensions in the workspace
    */
   public async discoverExtensions(): Promise<ExtensionInfo[]> {
-    console.log('Starting extension discovery...');
+    logInfo('Starting extension discovery...');
     this.discoveredExtensions.clear();
 
     const extensions = vscode.extensions.all;
@@ -25,11 +26,11 @@ export class ExtensionDiscoveryService {
         this.discoveredExtensions.set(info.id, info);
         extensionInfos.push(info);
       } catch (error) {
-        console.error(`Failed to process extension ${ext.id}:`, error);
+        logError(`Failed to process extension ${ext.id}`, error);
       }
     }
 
-    console.log(`Discovered ${extensionInfos.length} extensions`);
+    logInfo(`Discovered ${extensionInfos.length} extensions`);
     return extensionInfos;
   }
 
@@ -162,7 +163,7 @@ export class ExtensionDiscoveryService {
         }
       }
     } catch (error) {
-      console.error(`Failed to get metadata for ${extensionInfo.id}:`, error);
+      logError(`Failed to get metadata for ${extensionInfo.id}`, error);
     }
 
     return metadata;
@@ -201,7 +202,7 @@ export class ExtensionDiscoveryService {
         }
       }
     } catch (error) {
-      console.error(`Error walking directory ${dir}:`, error);
+      logError(`Error walking directory ${dir}`, error);
     }
 
     return files;

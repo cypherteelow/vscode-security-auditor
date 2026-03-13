@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { RuntimeEvent, RuntimeEventType, ExtensionInfo } from '../types';
+import { logInfo } from '../utils/logger';
 
 /**
  * Service for monitoring extension runtime behavior
@@ -14,7 +15,7 @@ export class RuntimeMonitorService {
    * Initialize runtime monitoring
    */
   public initialize(context: vscode.ExtensionContext): void {
-    console.log('Initializing runtime monitor...');
+    logInfo('Initializing runtime monitor...');
     
     // Monitor workspace file system changes
     this.monitorFileSystemActivity(context);
@@ -25,7 +26,7 @@ export class RuntimeMonitorService {
     // Monitor clipboard activity
     this.monitorClipboardActivity(context);
 
-    console.log('Runtime monitor initialized');
+    logInfo('Runtime monitor initialized');
   }
 
   /**

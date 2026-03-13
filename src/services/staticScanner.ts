@@ -7,6 +7,7 @@ import { ALL_PATTERNS, DetectionPattern, SUSPICIOUS_DEPENDENCIES } from '../util
 import { isTrustedExtension, KNOWN_CVE_DEPENDENCIES } from '../utils/trustProfiles';
 import { nodeFetch } from '../utils/http';
 import { cleanupExpiredSuppressions, getSuppressedFindingIds, parseSuppressionConfig } from '../utils/suppressions';
+import { logInfo, logError } from '../utils/logger';
 
 export interface ScannerTelemetrySnapshot {
   sessionStartedAt: Date;
@@ -101,7 +102,7 @@ export class StaticScannerService {
    * Perform comprehensive static analysis on an extension
    */
   public async scanExtension(extensionInfo: ExtensionInfo): Promise<SecurityFinding[]> {
-    console.log(`Starting static scan of extension: ${extensionInfo.id}`);
+    logInfo(`Starting static scan of extension: ${extensionInfo.id}`);
     this.activeTelemetry.scannedExtensions += 1;
 
     if (this.isSelfExtension(extensionInfo)) {
@@ -160,9 +161,9 @@ export class StaticScannerService {
         findings: [...findings]
       });
       
-      console.log(`Scan complete. Found ${findings.length} findings for ${extensionInfo.id}`);
+      logInfo(`Scan complete. Found ${findings.length} findings for ${extensionInfo.id}`);
     } catch (error) {
-      console.error(`Error scanning extension ${extensionInfo.id}:`, error);
+      logError(`Error scanning extension ${extensionInfo.id}`, error);
       this.activeTelemetry.scanErrors += 1;
       findings.push({
         id: 'SCAN_ERROR',
@@ -261,7 +262,7 @@ export class StaticScannerService {
         findings.push(...fileFindings);
       }
     } catch (error) {
-      console.error(`Error scanning source code for ${extensionInfo.id}:`, error);
+      logError(`Error scanning source code for ${extensionInfo.id}`, error);
     }
 
     return findings;
@@ -1060,7 +1061,7 @@ export class StaticScannerService {
       const configs = packageJSON.contributes.configuration;
       if (Array.isArray(configs)) {
         // Multiple configuration sections
-      } else if (configs.properties) {
+      } else if (configs && typeof configs === 'object' && 'properties' in configs) {
         // Check for overly permissive settings
       }
     }

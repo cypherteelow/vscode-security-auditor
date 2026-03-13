@@ -1,4 +1,23 @@
-import * as vscode from 'vscode';
+export interface PackageJSON {
+  name?: string;
+  displayName?: string;
+  version?: string;
+  publisher?: string;
+  description?: string;
+  activationEvents?: string[];
+  scripts?: Record<string, string>;
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  contributes?: {
+    commands?: unknown[];
+    configuration?: unknown;
+    views?: unknown;
+    debuggers?: unknown[];
+    terminal?: unknown;
+    [key: string]: unknown;
+  };
+  [key: string]: unknown;
+}
 
 export interface ExtensionInfo {
   id: string;
@@ -8,7 +27,7 @@ export interface ExtensionInfo {
   description: string;
   installPath: string;
   isBuiltin: boolean;
-  packageJSON: any;
+  packageJSON: PackageJSON;
   lastScanned?: Date;
   riskScore?: number;
   riskLevel?: RiskLevel;
