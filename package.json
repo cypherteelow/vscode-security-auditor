@@ -68,6 +68,10 @@
         "title": "BEYLIM VSC Scanner: Export Extension Breakdown (HTML)"
       },
       {
+        "command": "vscode-security-auditor.downloadExtensionDetails",
+        "title": "BEYLIM VSC Scanner: Download Technical Detail Report (HTML)"
+      },
+      {
         "command": "vscode-security-auditor.refreshExtensions",
         "title": "BEYLIM VSC Scanner: Refresh Extension List"
       },
@@ -175,9 +179,14 @@
           "group": "navigation@3"
         },
         {
-          "command": "vscode-security-auditor.suppressFinding",
+          "command": "vscode-security-auditor.downloadExtensionDetails",
           "when": "view == securityAuditorView && viewItem == extension",
           "group": "navigation@4"
+        },
+        {
+          "command": "vscode-security-auditor.suppressFinding",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "navigation@5"
         },
         {
           "command": "vscode-security-auditor.unblockExtension",

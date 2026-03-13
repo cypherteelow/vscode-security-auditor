@@ -3,6 +3,14 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { AuditReport, ExtensionInfo, FindingCategory, FindingType, RiskLevel, SecurityFinding, ScanResult, ScanTrendSummary } from '../types';
 import { countFindingsByType, resolveFindingType } from '../utils/findingType';
+import { getTrustAssessment, TrustAssessment } from '../utils/trustProfiles';
+
+export interface ExtensionReportContext {
+  trustAssessment?: TrustAssessment;
+  explanation?: string;
+  actions?: string[];
+  policyRecommendation?: string;
+}
 
 interface SeverityCounts {
   critical: number;
@@ -1575,8 +1583,16 @@ export class ReportGeneratorService {
   /**
    * Export individual extension breakdown report to HTML
    */
-  public async exportExtensionReportToHTML(scanResult: ScanResult): Promise<string> {
+  public async exportExtensionReportToHTML(scanResult: ScanResult, context?: ExtensionReportContext): Promise<string> {
     const extension = scanResult.extensionInfo;
+    const trust = context?.trustAssessment ?? getTrustAssessment(extension);
+    const riskColorMap: Record<string, string> = {
+      safe: '#00a86b', low: '#34b97b', medium: '#e0a030', high: '#e06030', critical: '#d42020'
+    };
+    const riskColor = riskColorMap[scanResult.riskLevel] || '#5c7386';
+    const riskLabel = scanResult.riskLevel.toUpperCase();
+    const policyRec = context?.policyRecommendation ?? '';
+    const actions = context?.actions ?? [];
     const extensionFindings = scanResult.findings;
     const detailedTypeFilter = this.getDetailedFindingTypeFilter();
     const detailedFindings = this.filterFindingsByDetailedType(extensionFindings, detailedTypeFilter);
@@ -1960,6 +1976,87 @@ export class ReportGeneratorService {
       overflow-wrap: anywhere;
     }
 
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .meta-item { display: flex; flex-direction: column; gap: 2px; }
+
+    .meta-key {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--ink-500);
+      font-weight: 700;
+    }
+
+    .meta-val {
+      font-size: 14px;
+      color: var(--ink-900);
+      font-weight: 500;
+    }
+
+    .trust-yes { color: #00a86b; font-weight: 700; }
+    .trust-no  { color: var(--ink-500); }
+
+    .risk-banner {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      border: 1px solid var(--line);
+      border-radius: var(--radius-md);
+      background: var(--card);
+      box-shadow: var(--shadow);
+      padding: 16px 22px;
+    }
+
+    .risk-ring {
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 20px;
+      font-weight: 800;
+      color: #fff;
+      flex-shrink: 0;
+      font-family: 'Bahnschrift', 'Segoe UI Semibold', sans-serif;
+    }
+
+    .risk-info { flex: 1; }
+
+    .risk-label {
+      font-size: 18px;
+      font-weight: 700;
+      font-family: 'Bahnschrift', 'Segoe UI Semibold', sans-serif;
+    }
+
+    .risk-sub {
+      font-size: 12px;
+      color: var(--ink-500);
+      margin-top: 2px;
+    }
+
+    .sev-bar { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+
+    .sev-chip {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 10px;
+      border-radius: 20px;
+      color: #fff;
+    }
+
+    .sev-c { background: var(--critical); }
+    .sev-h { background: var(--high); }
+    .sev-m { background: var(--medium); }
+    .sev-l { background: var(--low); }
+    .sev-i { background: var(--accent-a); }
+
     .hero-meta {
       display: flex;
       flex-wrap: wrap;
@@ -2166,16 +2263,35 @@ export class ReportGeneratorService {
 <body>
   <main class="shell">
     <section class="hero">
-      <p class="eyebrow">Extension Breakdown</p>
+      <p class="eyebrow">BEYLIM VSC Scanner &mdash; Extension Breakdown Report</p>
       <h1>${this.escapeHtml(extension.displayName)}</h1>
+      <div class="meta-grid">
+        <div class="meta-item"><span class="meta-key">Publisher</span><span class="meta-val">${this.escapeHtml(extension.publisher)}</span></div>
+        <div class="meta-item"><span class="meta-key">Version</span><span class="meta-val">${this.escapeHtml(extension.version)}</span></div>
+        <div class="meta-item"><span class="meta-key">Extension ID</span><span class="meta-val">${this.escapeHtml(extension.id)}</span></div>
+        <div class="meta-item"><span class="meta-key">Built-in</span><span class="meta-val">${extension.isBuiltin ? 'Yes' : 'No'}</span></div>
+        <div class="meta-item"><span class="meta-key">Verified Vendor</span><span class="meta-val ${trust.trusted ? 'trust-yes' : 'trust-no'}">${trust.trusted ? '&#10003; Verified' : 'Not verified'}</span></div>
+        <div class="meta-item"><span class="meta-key">Classification</span><span class="meta-val">${this.escapeHtml(trust.reason)}</span></div>
+      </div>
       <div class="hero-meta">
         <span class="chip">Generated: ${this.escapeHtml(new Date().toLocaleString())}</span>
-        <span class="chip">Publisher: ${this.escapeHtml(extension.publisher)}</span>
-        <span class="chip">Version: ${this.escapeHtml(extension.version)}</span>
-        <span class="chip">Risk: ${scanResult.riskLevel.toUpperCase()} (${scanResult.riskScore}/100)</span>
         <span class="chip">Detailed filter: ${this.escapeHtml(this.formatDetailedFindingTypeFilter(detailedTypeFilter))}</span>
       </div>
-      <p class="scope-note">Scope: This report includes findings for this extension only (${this.escapeHtml(extension.id)}).</p>
+    </section>
+
+    <section class="risk-banner">
+      <div class="risk-ring" style="background:${riskColor}">${scanResult.riskScore}</div>
+      <div class="risk-info">
+        <div class="risk-label" style="color:${riskColor}">${riskLabel} RISK &mdash; ${scanResult.riskScore} / 100</div>
+        ${policyRec ? `<div class="risk-sub">${this.escapeHtml(policyRec)}</div>` : ''}
+        <div class="sev-bar">
+          ${severityCounts.critical > 0 ? `<span class="sev-chip sev-c">${severityCounts.critical} Critical</span>` : ''}
+          ${severityCounts.high > 0 ? `<span class="sev-chip sev-h">${severityCounts.high} High</span>` : ''}
+          ${severityCounts.medium > 0 ? `<span class="sev-chip sev-m">${severityCounts.medium} Medium</span>` : ''}
+          ${severityCounts.low > 0 ? `<span class="sev-chip sev-l">${severityCounts.low} Low</span>` : ''}
+          ${severityCounts.info > 0 ? `<span class="sev-chip sev-i">${severityCounts.info} Info</span>` : ''}
+        </div>
+      </div>
     </section>
 
     <section class="panel">
@@ -3904,13 +4020,13 @@ finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultip
   /**
    * Save individual extension breakdown to file
    */
-  public async saveExtensionReport(scanResult: ScanResult, format: 'markdown' | 'html' = 'html'): Promise<string | undefined> {
+  public async saveExtensionReport(scanResult: ScanResult, format: 'markdown' | 'html' = 'html', context?: ExtensionReportContext): Promise<string | undefined> {
     let content: string;
     let extension: string;
     let filterLabel: string;
 
     if (format === 'html') {
-      content = await this.exportExtensionReportToHTML(scanResult);
+      content = await this.exportExtensionReportToHTML(scanResult, context);
       extension = 'html';
       filterLabel = 'HTML';
     } else {

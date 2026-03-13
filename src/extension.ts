@@ -271,6 +271,12 @@ function registerCommands(context: vscode.ExtensionContext) {
     })
   );
 
+  context.subscriptions.push(
+    vscode.commands.registerCommand('vscode-security-auditor.downloadExtensionDetails', async (item?: unknown) => {
+      await downloadExtensionDetails(item);
+    })
+  );
+
   // Refresh extension list
   context.subscriptions.push(
     vscode.commands.registerCommand('vscode-security-auditor.refreshExtensions', async () => {
@@ -919,7 +925,11 @@ async function showExtensionReport(extensionInput?: unknown): Promise<void> {
     return;
   }
 
-  const html = await reportGenerator.exportExtensionReportToHTML(scanResult);
+  const trustAssessment = getTrustAssessment(scanResult.extensionInfo);
+  const explanation = riskAnalyzer.explainRiskScore(scanResult);
+  const actions = riskAnalyzer.getRecommendedActions(scanResult);
+  const policyRecommendation = policyManager.getEnforcementRecommendation(scanResult.extensionInfo);
+  const html = await reportGenerator.exportExtensionReportToHTML(scanResult, { trustAssessment, explanation, actions, policyRecommendation });
   const panelTitle = `Extension Breakdown: ${scanResult.extensionInfo.displayName}`;
   const extensionPanel = vscode.window.createWebviewPanel(
     'securityExtensionBreakdownView',
@@ -947,7 +957,11 @@ async function exportExtensionReport(extensionInput?: unknown): Promise<void> {
     return;
   }
 
-  const savedPath = await reportGenerator.saveExtensionReport(scanResult, 'html');
+  const trustAssessment = getTrustAssessment(scanResult.extensionInfo);
+  const explanation = riskAnalyzer.explainRiskScore(scanResult);
+  const actions = riskAnalyzer.getRecommendedActions(scanResult);
+  const policyRecommendation = policyManager.getEnforcementRecommendation(scanResult.extensionInfo);
+  const savedPath = await reportGenerator.saveExtensionReport(scanResult, 'html', { trustAssessment, explanation, actions, policyRecommendation });
   if (savedPath) {
     await dashboardViewProvider.recordExportedReport(savedPath);
     vscode.window.showInformationMessage(`Extension breakdown (HTML) saved to ${savedPath}`, 'Open').then(selection => {
@@ -956,6 +970,59 @@ async function exportExtensionReport(extensionInput?: unknown): Promise<void> {
       }
     });
   }
+}
+
+/**
+ * Download the technical detail report for an extension as an HTML file
+ */
+async function downloadExtensionDetails(extensionInput?: unknown): Promise<void> {
+  const scanResult = await resolveScanResultForReport(
+    extensionInput,
+    'Select a scanned extension to download the technical detail report'
+  );
+
+  if (!scanResult) {
+    return;
+  }
+
+  const extensionInfo = scanResult.extensionInfo;
+  const explanation = riskAnalyzer.explainRiskScore(scanResult);
+  const actions = riskAnalyzer.getRecommendedActions(scanResult);
+  const policyRecommendation = policyManager.getEnforcementRecommendation(extensionInfo);
+  const trustAssessment = getTrustAssessment(extensionInfo);
+  const topFindingContributions = riskAnalyzer.getTopFindingContributions(scanResult.findings, 3);
+  const displayName = extensionInfo.displayName || extensionInfo.id;
+
+  const html = buildExtensionDetailDocument(
+    extensionInfo,
+    displayName,
+    scanResult,
+    explanation,
+    actions,
+    policyRecommendation,
+    trustAssessment,
+    topFindingContributions
+  );
+
+  const defaultName = `${extensionInfo.id.replace(/[^a-zA-Z0-9-_]/g, '_')}_technical_detail.html`;
+  const saveUri = await vscode.window.showSaveDialog({
+    defaultUri: vscode.Uri.file(defaultName),
+    filters: { 'HTML Report': ['html'] },
+    saveLabel: 'Save Technical Detail Report'
+  });
+
+  if (!saveUri) {
+    return;
+  }
+
+  const fs = await import('fs/promises');
+  await fs.writeFile(saveUri.fsPath, html, 'utf8');
+  await dashboardViewProvider.recordExportedReport(saveUri.fsPath);
+  vscode.window.showInformationMessage(`Technical detail report saved to ${saveUri.fsPath}`, 'Open').then(sel => {
+    if (sel === 'Open') {
+      vscode.commands.executeCommand('vscode.open', saveUri);
+    }
+  });
 }
 
 /**
