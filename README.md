@@ -97,7 +97,7 @@ VS Code extensions operate with significant access to your workspace, files, cre
   - glossary of key terms
 - **NVD/OSV evidence model and telemetry remain aligned** with settings-verification output.
 
-## 🆕 Version 0.3.5 Highlights
+## 🆕 Version 0.3.6 Highlights
 
 - **All five risk levels always visible** in Scan Results tree view — zero-count groups display as non-expandable instead of being hidden.
 - **All five finding type driver counts** (CVE, Vulnerability, Over-Privileged, Behavioral, Reputation) shown in tree view group descriptions and tooltips.

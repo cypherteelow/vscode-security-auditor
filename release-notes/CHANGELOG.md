@@ -6,6 +6,16 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 - Reserved for upcoming changes.
 
+## [0.3.6] - 2026-03-13
+
+### Fixed
+
+- Score Analysis breakdown now stores the trust-adjusted category bonus (`scaledCategoryBonus`) so the displayed math is always self-consistent: `weightedFindingScore × characteristicsMultiplier + categoryBonus = preNormalizationScore`.
+
+### Changed
+
+- All documentation surfaces updated with correct trusted vendor scoring logic: category bonus scaling, CRITICAL cap, and `enableTrustedVendorScoring` toggle documented in ARCHITECTURE.md, README.md, USER_GUIDE.md, WHATS_NEW_0.3_DEEP_DIVE.md, CHANGELOG.md, the in-product How Scanning Works panel, and the Scoring Methodology section embedded in every report format.
+
 ## [0.3.5] - 2026-03-12
 
 ### Added

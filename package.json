@@ -2,7 +2,7 @@
   "name": "vscode-security-auditor",
   "displayName": "BEYLIM VSC Scanner",
   "description": "Security scanner for VS Code extensions — built for individual developers and teams. Detects CVEs (NVD + OSV), suspicious code patterns, over-privileged permissions, and behavioral anomalies. Includes explainable risk scoring, allow/block governance, and exportable reports.",
-  "version": "0.3.5",
+  "version": "0.3.6",
   "publisher": "security-tools",
   "icon": "media/Beylim SVG logo.png",
   "repository": {

@@ -4,9 +4,9 @@
 
 This VSCode extension project has been successfully created according to the high-level requirements specification. The extension is a comprehensive security scanner and monitor for VSCode extensions.
 
-## 🆕 0.3.5 Incremental Delivery Summary
+## 🆕 0.3.6 Incremental Delivery Summary
 
-Version 0.3.5 delivers complete finding type visibility across the tree view and all report formats, trusted vendor scoring fairness, and comprehensive documentation:
+Version 0.3.6 delivers complete finding type visibility across the tree view and all report formats, trusted vendor scoring fairness, and comprehensive documentation:
 
 - **All five risk levels always visible** in Scan Results tree view even when zero extensions exist in a group.
 - **All five finding type driver counts** displayed in tree view group descriptions and extension tooltips.
@@ -264,7 +264,7 @@ BEYLIM VSC Scanner Extension/
 
 2. **Install**:
    ```bash
-   code --install-extension vscode-security-auditor-0.3.5.vsix
+   code --install-extension vscode-security-auditor-0.3.6.vsix
    ```
 
 3. **Use**:
