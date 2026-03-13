@@ -335,10 +335,16 @@ finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultip
 - Additional trusted discount (when no CVE or high-behavioral findings): Strict × 0.9, Normal × 0.7, Lenient × 0.6
 - Pre-release versions (0.x): × 1.2
 
-**Category Bonuses**:
+**Category Bonuses** (scaled by characteristicsMultiplier for trusted vendors):
 - Network + File system access: +10 points
 - Network + Credential handling: +15 points
 - Repeated high-risk categories: +5 per repeat above the first
+
+**Trusted Vendor CRITICAL Cap**:
+- Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79).
+- They cannot reach CRITICAL on over-privileged or reputation signals alone.
+- CVEs or HIGH/CRITICAL behavioral findings bypass the cap and can still push trusted vendors to CRITICAL.
+- Toggle all trusted vendor scoring with `securityAuditor.enableTrustedVendorScoring` (default: on).
 
 **Risk Levels**: Safe (0–19), Low (20–39), Medium (40–59), High (60–79), Critical (80–100)
 

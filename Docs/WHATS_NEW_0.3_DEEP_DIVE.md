@@ -227,8 +227,11 @@ flowchart TD
 
 **Trusted vendor behavior**:
 - Built-in VS Code extensions and trusted vendors receive multiplier reductions.
+- Category bonuses are also scaled by the trust multiplier for consistent reduction.
 - Trust reduces score; it does not zero out severe findings.
-- CVEs and high-risk behavioral findings can still drive trusted extensions to HIGH/CRITICAL.
+- Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79) — they cannot reach CRITICAL on over-privileged or reputation signals alone.
+- CVEs and high-risk behavioral findings bypass the cap and can still drive trusted extensions to CRITICAL.
+- Toggle trusted vendor scoring on/off with `securityAuditor.enableTrustedVendorScoring`.
 
 ## 3) Reports Center Workflows
 

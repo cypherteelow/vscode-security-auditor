@@ -103,6 +103,9 @@ VS Code extensions operate with significant access to your workspace, files, cre
 - **All five finding type driver counts** (CVE, Vulnerability, Over-Privileged, Behavioral, Reputation) shown in tree view group descriptions and tooltips.
 - **Dedicated detail sections for all five finding types** in every report format: Vulnerability Findings, Behavioral Findings, and Reputation Findings join the existing CVE and Over-Privileged sections.
 - **Scoring Methodology section** embedded in every report format (JSON, Markdown, HTML, Executive, Extension) explaining the complete formula, weights, multipliers, and risk thresholds.
+- **Trusted vendor CRITICAL cap** — trusted publishers without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79); category bonuses are scaled by the trust multiplier for consistent reduction.
+- **`enableTrustedVendorScoring` setting** — toggle all trusted vendor scoring reductions on/off.
+- **Checklist-style Allow/Block Extension** commands with multi-select quick picks for managing policy lists.
 - **JSON export expanded** with `vulnerabilityRegistry`, `behavioralRegistry`, and `reputationRegistry` arrays.
 - **Documentation fully synchronized** across ARCHITECTURE.md, PROJECT_SUMMARY.md, DEVELOPMENT.md, USER_GUIDE.md, CHANGELOG.md, and README.md.
 
@@ -276,7 +279,10 @@ Configure the extension via VSCode settings (`File > Preferences > Settings` or 
   "securityAuditor.scanCacheMaxAgeMinutes": 120,
 
   // Trusted vendor sensitivity: strict | normal | lenient
-  "securityAuditor.trustedVendorSensitivity": "normal"
+  "securityAuditor.trustedVendorSensitivity": "normal",
+
+  // Enable/disable trusted vendor scoring reductions and CRITICAL cap
+  "securityAuditor.enableTrustedVendorScoring": true
 }
 ```
 
@@ -399,7 +405,7 @@ Risk levels are based on finding drivers (for example CVEs, over-privileged perm
 - Scoring reflects finding severity, confidence, risk type, and extension context.
 - The extension details view shows top weighted findings to explain major risk drivers.
 
-Trusted/built-in extensions get multiplier reductions, but severe findings (especially CVE/high-risk behavioral) can still produce HIGH/CRITICAL scores.
+Trusted/built-in extensions get multiplier reductions, but severe findings (especially CVE/high-risk behavioral) can still produce HIGH/CRITICAL scores. Without those severe findings, trusted vendors are capped at HIGH (79) and cannot reach CRITICAL.
 
 ## 🔍 Detection Categories
 
@@ -530,8 +536,9 @@ Risk scores are calculated using:
 - **Confidence Multiplier**: Each finding's confidence score (0–1)
 - **Finding Type Weight**: CVE (1.6), Behavioral (1.3), Vulnerability (1.2), Over-Privileged (0.75), Reputation (0.5) — configurable via `securityAuditor.findingTypeWeights`
 - **Characteristics Multiplier**: Built-in (× 0.5), trusted publisher (varies by `trustedVendorSensitivity`: strict 0.85, normal 0.7, lenient 0.6), pre-release 0.x (× 1.2)
-- **Category Bonuses**: Network + file access (+10), network + credentials (+15), repeated high-risk categories (+5 per additional)
-- **Formula**: `finalScore = round(min(100, max(0, Σ(severity × confidence × typeWeight) × characteristicsMultiplier + categoryBonus)))`
+- **Category Bonuses**: Network + file access (+10), network + credentials (+15), repeated high-risk categories (+5 per additional). For trusted vendors, category bonuses are also scaled by the characteristics multiplier.
+- **Formula**: `finalScore = round(min(100, max(0, Σ(severity × confidence × typeWeight) × characteristicsMultiplier + scaledCategoryBonus)))`
+- **Trusted Vendor CRITICAL Cap**: Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79) — they cannot reach CRITICAL on over-privileged or reputation signals alone. Toggle this behavior with `securityAuditor.enableTrustedVendorScoring`.
 
 ### Performance Considerations
 

@@ -107,12 +107,19 @@ class StaticScannerService {
   - Behavioral
   - Reputation
 - The engine then applies characteristics multiplier + category bonus and clamps to 0-100.
+- For trusted vendors, category bonuses are also scaled by the characteristics multiplier so trust reduction is applied consistently across all scoring components.
+- Trusted vendors without CVEs or high-severity behavioral findings are capped at HIGH (79) — they cannot reach CRITICAL on over-privileged or reputation signals alone.
 - Reports and extension details expose this breakdown for auditability.
 
 **Risk Calculation Algorithm**:
 ```
 weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight) for all findings
-finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + categoryBonus)))
+scaledCategoryBonus = trustedVendor ? categoryBonus × characteristicsMultiplier : categoryBonus
+finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + scaledCategoryBonus)))
+
+Trusted Vendor CRITICAL Cap:
+  if trustedVendor AND finalScore ≥ 80 AND no CVE findings AND no HIGH/CRITICAL behavioral findings:
+    finalScore = 79   (capped at HIGH)
 
 Severity Weights:
 - Critical: 25
@@ -138,10 +145,14 @@ Characteristics Multiplier (compounded):
   - Strict: × 0.9, Normal: × 0.7, Lenient: × 0.6
 - Pre-release versions (0.x): × 1.2
 
-Category Bonuses:
+Category Bonuses (scaled by characteristicsMultiplier for trusted vendors):
 - Multiple high-risk findings in same category: +5 per repeat above the first
 - Network + File Access: +10
 - Network + Credentials: +15
+
+Trusted Vendor Scoring (toggle: securityAuditor.enableTrustedVendorScoring, default: true):
+- When enabled, trusted vendor multiplier reductions and the CRITICAL cap apply.
+- When disabled, all extensions are scored identically regardless of publisher trust.
 ```
 
 **Risk Level Mapping**:

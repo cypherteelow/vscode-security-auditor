@@ -15,6 +15,10 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 - Dedicated Vulnerability Findings, Behavioral Findings, and Reputation Findings detail sections added to all six report formats (JSON, Markdown, HTML, Executive Markdown, Executive HTML, Extension Report).
 - Scoring Methodology section embedded in every report format explaining severity weights, finding type weights, characteristics multiplier, category bonuses, and the final score formula.
 - JSON export now includes `vulnerabilityRegistry`, `behavioralRegistry`, and `reputationRegistry` arrays.
+- `securityAuditor.enableTrustedVendorScoring` setting (default: true) to toggle all trusted vendor scoring reductions and the CRITICAL cap.
+- Trusted vendor CRITICAL cap: trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79) and cannot reach CRITICAL on over-privileged or reputation signals alone.
+- Category bonuses are now scaled by the characteristics multiplier for trusted vendors, ensuring consistent trust reduction across all scoring components.
+- Checklist-style Allow Extension / Block Extension commands with multi-select quick picks.
 
 ### Changed
 
@@ -22,11 +26,13 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 - Extension tooltip in tree view always displays Risk Drivers line and includes Vulnerability contribution in Score Breakdown.
 - Zero-count risk level groups render as non-expandable (collapsed state) instead of being hidden.
 - Documentation fully synchronized: ARCHITECTURE.md scoring formula corrected, PROJECT_SUMMARY.md metrics updated, DEVELOPMENT.md test coverage documented, USER_GUIDE.md scoring methodology added.
+- Scoring formula updated: `scaledCategoryBonus = trustedVendor ? categoryBonus × characteristicsMultiplier : categoryBonus`.
 
 ### Fixed
 
 - Risk level groups that had zero extensions were previously hidden from Scan Results; now always visible for consistency.
 - Tree view group descriptions and tooltips showed only 2 of 5 finding types; now show all 5.
+- Trusted vendors (e.g., Microsoft) could previously reach CRITICAL on permission bloat alone; now capped at HIGH unless CVE or high-severity behavioral findings are present.
 
 ## [0.3.4] - 2026-03-10
 
