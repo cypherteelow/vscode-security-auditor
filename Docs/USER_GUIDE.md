@@ -315,7 +315,9 @@ Each extension's risk score (0–100) is calculated using a weighted formula:
 
 ```
 weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight)
-finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + categoryBonus)))
+scaledCategoryBonus = trustedVendor ? categoryBonus × characteristicsMultiplier : categoryBonus
+finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + scaledCategoryBonus)))
+// + CRITICAL cap at 79 for trusted vendors without CVE or HIGH/CRITICAL behavioral findings
 ```
 
 **Severity Weights**: Critical = 25, High = 15, Medium = 8, Low = 3, Info = 1
