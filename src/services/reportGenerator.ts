@@ -444,8 +444,6 @@ export class ReportGeneratorService {
     md += `- **CVE Findings Listed:** ${cveRowsDetailed.length}\n`;
     md += `- **Over-Privileged Findings Listed:** ${overPrivilegedRowsDetailed.length}\n\n`;
 
-    md += this.getScoringMethodologyMarkdown();
-
     return md;
   }
 
@@ -653,8 +651,6 @@ export class ReportGeneratorService {
     }
     md += '- **Governance:** Expand allowlist coverage to approved extensions used by development teams.\n';
     md += '- **Monitoring:** Keep live CVE and online intelligence enabled for continuous visibility.\n\n';
-
-    md += this.getScoringMethodologyMarkdown();
 
     return md;
   }
@@ -1343,8 +1339,6 @@ export class ReportGeneratorService {
       <h2 class="panel-title">Reputation Findings</h2>
       ${reputationRegistryMarkup}
     </section>
-
-    ${this.getScoringMethodologyHtml()}
   </main>
 </body>
 </html>`;
@@ -1539,8 +1533,6 @@ export class ReportGeneratorService {
       }
       md += '\n';
     }
-
-    md += this.getScoringMethodologyMarkdown();
 
     md += '## Detailed Findings\n\n';
     if (extensionFindings.length === 0) {
@@ -2365,8 +2357,6 @@ export class ReportGeneratorService {
       <h2 class="panel-title">Detailed Findings</h2>
       <div class="finding-list">${findingMarkup}</div>
     </section>
-
-    ${this.getScoringMethodologyHtml()}
   </main>
 </body>
 </html>`;
@@ -3324,8 +3314,6 @@ export class ReportGeneratorService {
         ${recommendationMarkup}
       </ul>
     </section>
-
-    ${this.getScoringMethodologyHtml()}
   </main>
 </body>
 </html>`;
@@ -3375,136 +3363,6 @@ export class ReportGeneratorService {
 
   private getSeverityTotal(counts: SeverityCounts): number {
     return counts.critical + counts.high + counts.medium + counts.low + counts.info;
-  }
-
-  private getScoringMethodologyMarkdown(): string {
-    let md = '## Scoring Methodology\n\n';
-    md += 'Each extension\'s risk score (0–100) is calculated using a weighted formula that considers finding severity, finding type, extension characteristics, and activity-category bonuses.\n\n';
-
-    md += '### Severity Weights\n\n';
-    md += '| Severity | Weight |\n';
-    md += '|---|---:|\n';
-    md += '| Critical | 25 |\n';
-    md += '| High | 15 |\n';
-    md += '| Medium | 8 |\n';
-    md += '| Low | 3 |\n';
-    md += '| Info | 1 |\n\n';
-
-    md += '### Finding Type Weights\n\n';
-    md += '| Finding Type | Multiplier |\n';
-    md += '|---|---:|\n';
-    md += '| CVE | 1.6 |\n';
-    md += '| Behavioral | 1.3 |\n';
-    md += '| Vulnerability (Non-CVE) | 1.2 |\n';
-    md += '| Over-Privileged | 0.75 |\n';
-    md += '| Reputation | 0.5 |\n\n';
-
-    md += '### Characteristics Multiplier\n\n';
-    md += 'The weighted finding score is further adjusted by an extension characteristics multiplier:\n\n';
-    md += '- **Built-in extensions:** 0.5x (lower risk because they are curated by VS Code).\n';
-    md += '- **Trusted publisher:** Varies by sensitivity setting — Strict: 0.85x, Normal: 0.7x, Lenient: 0.6x. An additional trust discount applies when the extension has no CVE or high-behavioral findings.\n';
-    md += '- **Pre-release (version < 1.0):** 1.2x (higher risk due to immaturity).\n\n';
-
-    md += '### Category Bonuses\n\n';
-    md += 'Additional points are added based on risky activity-category combinations:\n\n';
-    md += '- **Network + File system access:** +10 points.\n';
-    md += '- **Network + Credential handling:** +15 points.\n';
-    md += '- **Repeated high-risk categories:** +5 points per repeat above the first.\n';
-    md += '- For trusted vendors, category bonuses are scaled by the characteristics multiplier for consistent trust reduction.\n\n';
-
-    md += '### Trusted Vendor CRITICAL Cap\n\n';
-    md += 'Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79).\n';
-    md += 'They cannot reach CRITICAL on over-privileged or reputation signals alone.\n';
-    md += 'CVEs and HIGH/CRITICAL behavioral findings bypass the cap and can still produce CRITICAL scores.\n';
-    md += 'Toggle with `securityAuditor.enableTrustedVendorScoring` (default: on).\n\n';
-
-    md += '### Final Score Formula\n\n';
-    md += '```\n';
-    md += 'weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight)\n';
-    md += 'scaledCategoryBonus = trustedVendor ? categoryBonus × characteristicsMultiplier : categoryBonus\n';
-    md += 'finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + scaledCategoryBonus)))\n';
-    md += '// + CRITICAL cap at 79 for trusted vendors without CVE or HIGH/CRITICAL behavioral findings\n';
-    md += '```\n\n';
-
-    md += '### Risk Level Thresholds\n\n';
-    md += '| Risk Level | Score Range |\n';
-    md += '|---|---|\n';
-    md += '| Safe | 0 – 19 |\n';
-    md += '| Low | 20 – 39 |\n';
-    md += '| Medium | 40 – 59 |\n';
-    md += '| High | 60 – 79 |\n';
-    md += '| Critical | 80 – 100 |\n\n';
-
-    return md;
-  }
-
-  private getScoringMethodologyHtml(): string {
-    return `
-    <section class="panel">
-      <h2 class="panel-title">Scoring Methodology</h2>
-      <p>Each extension's risk score (0–100) is calculated using a weighted formula that considers finding severity, finding type, extension characteristics, and activity-category bonuses.</p>
-
-      <h3 class="panel-title" style="margin-top:14px">Severity Weights</h3>
-      <table class="registry-table">
-        <thead><tr><th>Severity</th><th>Weight</th></tr></thead>
-        <tbody>
-          <tr><td>Critical</td><td>25</td></tr>
-          <tr><td>High</td><td>15</td></tr>
-          <tr><td>Medium</td><td>8</td></tr>
-          <tr><td>Low</td><td>3</td></tr>
-          <tr><td>Info</td><td>1</td></tr>
-        </tbody>
-      </table>
-
-      <h3 class="panel-title" style="margin-top:14px">Finding Type Weights</h3>
-      <table class="registry-table">
-        <thead><tr><th>Finding Type</th><th>Multiplier</th></tr></thead>
-        <tbody>
-          <tr><td>CVE</td><td>1.6</td></tr>
-          <tr><td>Behavioral</td><td>1.3</td></tr>
-          <tr><td>Vulnerability (Non-CVE)</td><td>1.2</td></tr>
-          <tr><td>Over-Privileged</td><td>0.75</td></tr>
-          <tr><td>Reputation</td><td>0.5</td></tr>
-        </tbody>
-      </table>
-
-      <h3 class="panel-title" style="margin-top:14px">Characteristics Multiplier</h3>
-      <p>The weighted finding score is further adjusted by an extension characteristics multiplier:</p>
-      <ul>
-        <li><strong>Built-in extensions:</strong> 0.5x (lower risk because they are curated by VS Code).</li>
-        <li><strong>Trusted publisher:</strong> Varies by sensitivity — Strict: 0.85x, Normal: 0.7x, Lenient: 0.6x. Additional trust discount when no CVE or high-behavioral findings.</li>
-        <li><strong>Pre-release (version &lt; 1.0):</strong> 1.2x (higher risk due to immaturity).</li>
-      </ul>
-
-      <h3 class="panel-title" style="margin-top:14px">Category Bonuses</h3>
-      <ul>
-        <li><strong>Network + File system access:</strong> +10 points.</li>
-        <li><strong>Network + Credential handling:</strong> +15 points.</li>
-        <li><strong>Repeated high-risk categories:</strong> +5 points per repeat above the first.</li>
-        <li>For trusted vendors, category bonuses are scaled by the characteristics multiplier for consistent trust reduction.</li>
-      </ul>
-
-      <h3 class="panel-title" style="margin-top:14px">Trusted Vendor CRITICAL Cap</h3>
-      <p>Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at <strong>HIGH (79)</strong> — they cannot reach CRITICAL on over-privileged or reputation signals alone. CVEs and HIGH/CRITICAL behavioral findings bypass the cap. Toggle with <code>securityAuditor.enableTrustedVendorScoring</code>.</p>
-
-      <h3 class="panel-title" style="margin-top:14px">Final Score Formula</h3>
-      <pre style="background:#edf4fb;padding:10px;border-radius:8px;font-size:12px;overflow-x:auto">weightedFindingScore = Σ(severityWeight × confidence × findingTypeWeight)
-scaledCategoryBonus = trustedVendor ? categoryBonus × characteristicsMultiplier : categoryBonus
-finalScore = round(min(100, max(0, weightedFindingScore × characteristicsMultiplier + scaledCategoryBonus)))
-// + CRITICAL cap at 79 for trusted vendors without CVE or HIGH/CRITICAL behavioral findings</pre>
-
-      <h3 class="panel-title" style="margin-top:14px">Risk Level Thresholds</h3>
-      <table class="registry-table">
-        <thead><tr><th>Risk Level</th><th>Score Range</th></tr></thead>
-        <tbody>
-          <tr><td>Safe</td><td>0 – 19</td></tr>
-          <tr><td>Low</td><td>20 – 39</td></tr>
-          <tr><td>Medium</td><td>40 – 59</td></tr>
-          <tr><td>High</td><td>60 – 79</td></tr>
-          <tr><td>Critical</td><td>80 – 100</td></tr>
-        </tbody>
-      </table>
-    </section>`;
   }
 
   private getDefaultDetailedFindingTypes(): FindingType[] {

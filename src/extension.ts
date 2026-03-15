@@ -2114,80 +2114,106 @@ async function showScanModelExplanation(): Promise<void> {
     : 'None. Detailed finding tables are intentionally empty, while summary totals still include all findings.';
 
   const content = `# How BEYLIM VSC Scanner Works (Deep Dive)\n\n`
-    + `This guide explains exactly what is scanned, how findings become scores, why numbers can differ between sections, and what every major term means.\n\n`
-    + `## 1) End-to-End Scan Pipeline\n`
-    + `1. **Discovery and normalization**\n`
-    + `- Reads installed extension metadata such as publisher, version, activation events, capabilities, and package descriptors.\n`
-    + `- Normalizes each extension into a common model so every extension is evaluated with the same logic.\n`
-    + `2. **Static and behavior-oriented checks**\n`
-    + `- Looks for risky code and manifest patterns (obfuscation hints, suspicious network usage, dangerous permission combinations, and similar indicators).\n`
-    + `- Produces deterministic findings tied to concrete evidence.\n`
-    + `3. **Vulnerability intelligence checks**\n`
-    + `- Matches dependency and package information against OSV data for CVE-backed exposure detection.\n`
-    + `- Optionally corroborates CVE references with NVD for higher confidence in advisory identity.\n`
-    + `4. **Trust and reputation enrichment**\n`
-    + `- Uses Marketplace and optional GitHub signals (when enabled) to add context such as maintenance health and ecosystem trust indicators.\n`
-    + `- Reputation is contextual only; it never replaces hard security evidence.\n`
-    + `5. **Suppression and cache governance**\n`
-    + `- Timed suppressions hide approved false positives until expiry.\n`
-    + `- Cache entries are constrained by max-age so stale intelligence is not treated as fresh.\n`
-    + `6. **Risk scoring and policy enforcement**\n`
-    + `- Calculates a normalized 0-100 risk score from finding severity, confidence, type weight, and model multipliers/bonuses.\n`
-    + `- Applies policy deterministically: blocklist precedence always overrides allowlist.\n`
-    + `7. **Presentation and reporting**\n`
-    + `- Produces dashboard views and reports (full, executive, extension) with transparent section labels and scope notes.\n\n`
-    + `## 2) Risk Score Math (Plain Language)\n`
-    + `The score is explainable, not black-box. A simplified view is:\n\n`
-    + `risk contribution ~= severity x confidence x finding-type-weight x multipliers\n\n`
-    + `Then category bonuses and normalization are applied to produce a final 0-100 score.\n`
-    + `For trusted vendors, category bonuses are also scaled by the trust multiplier for consistent reduction.\n`
-    + `Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79) — they cannot reach CRITICAL on over-privileged or reputation signals alone.\n`
-    + `Toggle this with the \`securityAuditor.enableTrustedVendorScoring\` setting.\n\n`
-    + `## 3) Recommended Baseline Weights and Why\n`
+    + `This guide explains what is scanned, how findings are produced, why the approach works, and how scores and policies are applied.\n\n`
+    + `## 1) Why Multi-Layer Scanning?\n`
+    + `No single technique catches all security problems in VS Code extensions. Each layer covers blind spots the others miss:\n\n`
+    + `- **Static pattern analysis alone** catches obfuscation, suspicious API usage, and dangerous manifest combinations — but it cannot tell you whether a dependency has a published CVE or how trusted the publisher community actually considers this extension.\n`
+    + `- **CVE/dependency intelligence alone** gives precise, externally corroborated vulnerability evidence — but an extension can be dangerous without any known CVE: excessive permissions, credential access patterns, and obfuscated network calls are not captured in CVE databases.\n`
+    + `- **Reputation/trust signals alone** tell you the extension is popular or from a known publisher — but popular and trusted extensions can still ship vulnerable dependencies or request unnecessary capabilities.\n`
+    + `- **Binary pass/fail policies alone** are blunt: they either block everything suspicious (blocking workflow) or allow everything trusted (missing granular risk). A scored, continuous model lets teams prioritize and triage rationally.\n\n`
+    + `Combining all four layers — static analysis, vulnerability intelligence, trust enrichment, and explainable scoring — gives the fullest picture of extension risk without overwhelming teams with noise.\n\n`
+    + `## 2) What Each Scanner Layer Does\n\n`
+    + `### Static and Manifest Analysis\n`
+    + `The static scanner reads every installed extension\'s source code and manifest at rest. It looks for:\n`
+    + `- **Obfuscation indicators:** base64 decoding at runtime, eval usage, hex-encoded payloads, and similar patterns commonly used to hide malicious logic from reviewers.\n`
+    + `- **Dangerous API patterns:** network calls combined with credential access, file system writes combined with remote endpoints, debugger attachment capabilities, and terminal shell access.\n`
+    + `- **Manifest over-privilege:** activation events that run on every startup regardless of workspace content, broad file system glob patterns, and telemetry capabilities declared without matching functionality.\n\n`
+    + `Why this is the right approach: manifest and code scanning is the only way to detect intent-revealing patterns before an extension ever runs. It catches threats that purely runtime or reputation-based approaches miss entirely.\n\n`
+    + `### Vulnerability Intelligence (CVE / OSV / NVD)\n`
+    + `The vulnerability engine checks extension dependencies against the Open Source Vulnerability database (OSV). When enabled, it corroborates matches against the NIST National Vulnerability Database (NVD) for dual-source confidence.\n\n`
+    + `- OSV is chosen because it covers the widest range of package ecosystems (npm, PyPI, Go, Maven) with structured, machine-readable advisories.\n`
+    + `- NVD corroboration adds CVSS scores, CWE classification, and advisory metadata that increase confidence and reduce false positives.\n`
+    + `- CVE findings carry the highest type weight (1.6×) in the scoring model because they represent externally verified, publicly documented exposure paths — not just scanner heuristics.\n\n`
+    + `Why this is the right approach: extensions bundle third-party npm packages. A single outdated dependency with a critical CVE can expose every developer using that extension. Dependency scanning closes the gap between static code review and real-world vulnerability data.\n\n`
+    + `### Behavioral Pattern Detection\n`
+    + `Behavioral findings identify suspicious runtime-oriented patterns that are not themselves CVEs but indicate potential malicious intent or unsafe design:\n`
+    + `- Credential scraping patterns (reading environment variables or secret stores during activation)\n`
+    + `- Exfiltration indicators (data assembled in memory then sent to an external endpoint)\n`
+    + `- Code injection surfaces (dynamic require, eval, or Function constructor usage in extension activation paths)\n`
+    + `- Keylogger-adjacent patterns (input event listeners combined with network access)\n\n`
+    + `Behavioral findings carry a 1.3× type weight — higher than non-CVE technical vulnerabilities — because suspicious intent patterns are strong indicators even without an externally published CVE.\n\n`
+    + `Why this is the right approach: the most dangerous supply-chain attacks involve novel malware that has no CVE entry yet. Behavioral pattern matching catches these threats before they are catalogued.\n\n`
+    + `### Trust and Reputation Enrichment\n`
+    + `Reputation signals add ecosystem context that pure code analysis cannot provide:\n`
+    + `- **Marketplace trust data:** install counts, rating distributions, and verified publisher badges.\n`
+    + `- **GitHub repository health:** open issue counts, star counts, last commit freshness, and active maintenance signals.\n`
+    + `- These signals influence the characteristics multiplier — they do not override hard evidence. A popular extension with a critical CVE still scores high.\n\n`
+    + `Trusted publishers (Microsoft, GitHub, Red Hat, and similar) receive a risk-score multiplier reduction because their extensions undergo higher scrutiny and have a stronger accountability chain. However, even trusted publishers are scored on actual findings — the trust reduction only affects how aggressively lower-severity signals (over-privilege, reputation) push the score up. CVEs and high-severity behavioral findings bypass the trust discount entirely.\n\n`
+    + `Why this is the right approach: treating all unknown publishers and Microsoft identically ignores real-world accountability differences and produces score inflation for low-risk tools. Calibrated trust avoids both false alarms and false confidence.\n\n`
+    + `## 3) End-to-End Scan Pipeline\n`
+    + `1. **Discovery and normalization** — Reads extension metadata (publisher, version, activation events, capabilities, package descriptor) and normalizes to a common model.\n`
+    + `2. **Static and behavioral checks** — Scans code and manifest for risky patterns, producing deterministic findings tied to concrete evidence.\n`
+    + `3. **Vulnerability intelligence** — Matches dependencies against OSV; optionally corroborates with NVD.\n`
+    + `4. **Trust and reputation enrichment** — Adds Marketplace and optional GitHub context signals.\n`
+    + `5. **Suppression and cache governance** — Timed suppressions hide approved false positives; cache max-age prevents stale data from being treated as current.\n`
+    + `6. **Risk scoring and policy enforcement** — Calculates a normalized 0-100 score; applies allow/block policy deterministically (blocklist always wins conflicts).\n`
+    + `7. **Presentation and reporting** — Produces dashboard views and exportable reports with transparent scope labels.\n\n`
+    + `## 4) Why the Scoring Model Works This Way\n`
+    + `The score is explainable, not a black box. Every contribution is traceable:\n\n`
+    + `risk contribution ~= severity x confidence x finding-type-weight x trust-multiplier\n\n`
+    + `**Severity** reflects impact. **Confidence** reflects how certain the scanner is about a finding. **Finding type weight** reflects how strong a class of evidence is (CVE > Behavioral > Vulnerability > Over-Privileged > Reputation). **Trust multiplier** applies a calibrated reduction for known trustworthy publishers without zeroing out their score on genuine findings.\n\n`
+    + `The explainable model is better than a binary pass/fail for three reasons:\n`
+    + `1. Teams can **prioritize** — a score of 85 demands immediate attention, a score of 32 can wait.\n`
+    + `2. Teams can **justify decisions** — the score breakdown shows exactly which findings drove a high score.\n`
+    + `3. Teams can **tune sensitivity** — finding type weights and trust sensitivity can be adjusted for different environments without rebuilding the scanner.\n\n`
+    + `**Trusted vendor cap:** Trusted publishers without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79). This prevents reputation-only and over-privilege signals from pushing well-known tools into CRITICAL when the real risk does not warrant it. CVEs and high-severity behavioral findings always bypass the cap.\n`
+    + `Toggle trusted vendor scoring with \`securityAuditor.enableTrustedVendorScoring\`.\n\n`
+    + `## 5) Recommended Baseline Weights and Why\n`
     + `These defaults are tuned for balanced triage: prioritize externally corroborated and intent-heavy risk while keeping contextual signals useful but not dominant.\n\n`
-    + `- **CVE 1.60:** highest emphasis because CVEs are externally tracked and often map to known exploit paths.\n`
-    + `- **Behavioral 1.30:** strong emphasis because suspicious runtime behavior can indicate active malicious intent.\n`
-    + `- **Vulnerability 1.20:** important technical weakness signal, but less explicit than CVE-backed evidence.\n`
-    + `- **Over-Privileged 0.75:** meaningful least-privilege signal, but can be legitimate by design in some extension classes.\n`
-    + `- **Reputation 0.50:** useful context for confidence and prioritization, but intentionally lowest to avoid popularity bias.\n\n`
+    + `- **CVE 1.60:** highest emphasis — CVEs are externally tracked, exploit paths are documented, and severity is independently assessed by NIST.\n`
+    + `- **Behavioral 1.30:** strong emphasis — suspicious runtime patterns are the earliest indicator of novel malware with no CVE entry yet.\n`
+    + `- **Vulnerability 1.20:** important technical weakness signal that lacks the external validation of a CVE identifier.\n`
+    + `- **Over-Privileged 0.75:** real least-privilege signal, but some extension classes legitimately require broad capabilities (debuggers, language servers).\n`
+    + `- **Reputation 0.50:** useful triage context, kept lowest to avoid penalizing genuinely new or niche tools just because they are unpopular.\n\n`
     + `### Active Weights in Your Current Settings\n`
     + `${activeWeightLines}\n\n`
-    + `## 4) Why Some Counts May Differ Across Sections\n`
-    + `When numbers look different, the sections are usually reporting different scopes (not conflicting data):\n`
-    + `- **Extension Risk Level counts:** number of extensions in Critical/High/Medium/Low buckets.\n`
-    + `- **Finding Severity counts:** number of individual findings by severity.\n`
+    + `## 6) Why Some Counts May Differ Across Sections\n`
+    + `When numbers look different, the sections are reporting different scopes — not conflicting data:\n`
+    + `- **Extension Risk Level counts:** number of extensions in each risk bucket.\n`
+    + `- **Finding Severity counts:** number of individual findings by severity across all extensions.\n`
     + `- **Detailed Findings tables:** can be filtered by finding type, while summary totals remain unfiltered.\n\n`
     + `### Active Detailed Finding Type Filter\n`
     + `- ${detailedTypesSummary}\n\n`
-    + `## 5) How to Tune Safely\n`
-    + `- Change one setting at a time and rescan to observe impact.\n`
-    + `- Keep CVE and Behavioral above 1.0 unless your environment has a strict compensating control model.\n`
-    + `- Keep Reputation lower than hard evidence categories to prevent trust-signal overfitting.\n`
-    + `- If detailed tables seem sparse, review reportDetailedFindingTypes first before changing scanner sensitivity.\n\n`
-    + `## 6) Accuracy and Trust Model\n`
-    + `- **Deterministic:** same input state + same settings => same output.\n`
-    + `- **Evidence-backed:** findings include traceable evidence (CVE references, pattern hits, permission analysis, or trust metadata).\n`
-    + `- **Freshness-aware:** stale data controls reduce outdated conclusions.\n`
-    + `- **Governance-friendly:** allowlist, blocklist, and timed suppressions are explicit and auditable.\n`
-    + `- **Human-in-the-loop:** scanner output supports decisions; final acceptance should include business context.\n\n`
-    + `## 7) Glossary\n`
-    + `- **CVE:** Common Vulnerabilities and Exposures identifier for publicly tracked vulnerabilities.\n`
-    + `- **OSV:** Open Source Vulnerability database format/source used for dependency vulnerability matching.\n`
-    + `- **NVD:** National Vulnerability Database; optional corroboration source for CVE metadata.\n`
+    + `## 7) How to Tune Safely\n`
+    + `- Change one weight or setting at a time, rescan, and observe impact before adjusting further.\n`
+    + `- Keep CVE and Behavioral weights above 1.0 unless your environment has compensating controls that independently validate these risks.\n`
+    + `- Keep Reputation lower than hard evidence categories to avoid popularity bias in scores.\n`
+    + `- Use timed suppressions for known false positives rather than lowering weights globally.\n`
+    + `- If detailed finding tables appear sparse, check \`reportDetailedFindingTypes\` first before lowering scanner sensitivity.\n\n`
+    + `## 8) Accuracy and Trust Model\n`
+    + `- **Deterministic:** same input state + same settings always produces the same output.\n`
+    + `- **Evidence-backed:** every finding includes traceable evidence (CVE reference, matched pattern, permission analysis, or trust metadata).\n`
+    + `- **Freshness-aware:** cache max-age and stale-scan controls prevent outdated intelligence from appearing authoritative.\n`
+    + `- **Governance-friendly:** allowlist, blocklist, and timed suppressions are explicit, auditable, and enforced consistently.\n`
+    + `- **Human-in-the-loop:** scanner output informs decisions; final acceptance always requires human business context.\n\n`
+    + `## 9) Glossary\n`
+    + `- **CVE:** Common Vulnerabilities and Exposures — a public identifier for a known, catalogued vulnerability.\n`
+    + `- **OSV:** Open Source Vulnerability database — the primary source for dependency vulnerability matching.\n`
+    + `- **NVD:** National Vulnerability Database — optional NIST source used for CVE corroboration and CVSS score enrichment.\n`
     + `- **Finding:** A single detected security concern with type, severity, confidence, and evidence.\n`
-    + `- **Finding Type:** Category of finding (CVE, Vulnerability, Over-Privileged, Reputation, Behavioral).\n`
-    + `- **Severity:** Impact level of a finding (for example critical/high/medium/low).\n`
-    + `- **Confidence:** How strongly the scanner believes a finding is valid based on available evidence.\n`
-    + `- **Over-Privileged:** Extension requests permissions/capabilities beyond likely functional necessity.\n`
-    + `- **Behavioral:** Suspicious behavior patterns that may indicate unsafe runtime actions.\n`
-    + `- **Reputation Signal:** Community and maintenance context (publisher trust, project activity, etc.).\n`
-    + `- **Suppression:** Time-bounded override for known false positives; expires automatically.\n`
-    + `- **Risk Score:** Normalized 0-100 score representing combined weighted security concern.\n`
-    + `- **Risk Level:** Bucketed classification derived from score (Critical/High/Medium/Low).\n`
-    + `- **Policy Precedence:** Resolution rule where blocklist overrides allowlist in conflicts.\n`
-    + `- **Staleness:** Indicator that cached or external intelligence may be out of date and should be refreshed.\n\n`
-    + `## 8) Flow Summary\n`
-    + `Discover -> Analyze -> Enrich -> Govern (cache/suppressions) -> Score -> Enforce policy -> Report\n`;
+    + `- **Finding Type:** Classification of finding origin: CVE, Vulnerability, Over-Privileged, Behavioral, or Reputation.\n`
+    + `- **Severity:** Impact level of a finding (Critical / High / Medium / Low / Info).\n`
+    + `- **Confidence:** How strongly the scanner assesses a finding as valid based on available evidence.\n`
+    + `- **Over-Privileged:** Extension requests capabilities beyond what its functionality requires.\n`
+    + `- **Behavioral:** Suspicious runtime-oriented patterns indicative of unsafe or malicious design.\n`
+    + `- **Reputation Signal:** Community and maintenance context (publisher trust, project activity, install counts).\n`
+    + `- **Suppression:** A time-bounded override for a known false positive that expires automatically.\n`
+    + `- **Risk Score:** Normalized 0–100 score representing the combined weighted security concern for an extension.\n`
+    + `- **Risk Level:** Bucketed label derived from score: Safe (0–19), Low (20–39), Medium (40–59), High (60–79), Critical (80–100).\n`
+    + `- **Policy Precedence:** Blocklist always overrides allowlist when both apply to the same extension.\n`
+    + `- **Staleness:** Indicator that cached intelligence is past its max-age and should be refreshed.\n\n`
+    + `## 10) Flow Summary\n`
+    + `Discover → Normalize → Static Scan → Vulnerability Check → Reputation Enrich → Cache/Suppress → Score → Policy Enforce → Report\n`;
 
   const panelTitle = 'How BEYLIM VSC Scanner Works';
   const explainerPanel = vscode.window.createWebviewPanel(
