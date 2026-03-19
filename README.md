@@ -12,106 +12,78 @@ VS Code extensions operate with significant access to your workspace, files, cre
 
 ## ✨ Features
 
-### 🔍 Extension Discovery & Enumeration
-- Automatically detect all installed extensions
-- Collect comprehensive metadata about each extension
-- Monitor extension capabilities and permissions
+### 🔍 Multi-Layer Security Scanning
+BEYLIM uses four independent scanning layers so no threat class is missed:
 
-### 🛡️ Static Code Analysis
-- Scan extension code for malicious patterns
-- Detect obfuscated or suspicious code
-- Identify unsafe API usage
-- Analyze dependencies for vulnerabilities
-- Resolve live CVE exposure using NIST NVD as primary with OSV corroboration by default
-- Detect suspicious network endpoints
-- Identify credential access patterns
+- **Static & Manifest Analysis** — scans installed extension code and `package.json` for obfuscation indicators (base64/eval/hex payloads), dangerous API combinations (network + credential access, terminal shell, debugger attachment), and over-privileged activation patterns that run regardless of workspace context.
+- **Live CVE Intelligence** — matches extension dependencies against the Open Source Vulnerability database (OSV) and optionally corroborates matches with NIST NVD for dual-source confidence, CVSS scores, and CWE classification. Configurable via `enableLiveCveChecks` and `enableNvdCrossCheck`.
+- **Behavioral Pattern Detection** — identifies suspicious runtime-oriented patterns that have no CVE entry yet: credential scraping on activation, data-assembly with remote exfiltration signals, dynamic code injection, and AI-service data transmission (OpenAI, Anthropic, and similar endpoints).
+- **Trust & Reputation Enrichment** — pulls VS Code Marketplace install/rating signals and optional GitHub repository health data (stars, open issues, last commit freshness) to add ecosystem context alongside hard technical evidence.
 
-### 📊 Risk Scoring & Assessment
-- Calculate comprehensive risk scores (0-100)
-- Classify extensions by risk level (Safe, Low, Medium, High, Critical)
-- Provide explainable risk analysis
-- Generate detailed security findings with recommendations
+### 📊 Explainable Risk Scoring
+Every extension receives a normalized 0–100 risk score with a full breakdown — not a black box:
 
-### 👁️ Runtime Behavioral Monitoring
-- Monitor file system activity
-- Track network communications
-- Detect abnormal extension behavior
-- Alert on suspicious patterns
-- Monitor credential access attempts
+- Five finding types each carry a calibrated evidence weight: **CVE (1.6×)**, **Behavioral (1.3×)**, **Vulnerability (1.2×)**, **Over-Privileged (0.75×)**, **Reputation (0.5×)** — all configurable via `findingTypeWeights`.
+- Trusted publishers (Microsoft, GitHub, Red Hat, and others) receive a risk-score multiplier reduction tunable by `trustedVendorSensitivity` (strict / normal / lenient). Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79) and cannot reach CRITICAL on reputation or permission signals alone.
+- The Score Analysis panel in every extension detail view shows the exact weighted finding sum, characteristics multiplier, category bonus, and final score so every number is traceable.
+- Risk levels: **Safe** (0–19), **Low** (20–39), **Medium** (40–59), **High** (60–79), **Critical** (80–100).
 
-### 🤖 AI Extension Monitoring
-- Detect code transmission to AI services
-- Monitor OpenAI, Anthropic, and other AI platforms
-- Identify potential data exfiltration to AI endpoints
-- Track prompt injection attempts
+### 🖥️ Visual Extension Detail View
+Each extension opens a rich technical breakdown panel:
 
-### 📈 Reporting & Visibility
-- Generate comprehensive audit reports
-- Open a visual in-editor security report panel
-- Export reports in JSON, Markdown, or HTML formats
-- Generate and export a one-page executive security view in HTML or Markdown
-- Generate and export extension-specific breakdown reports
-- Verify scanner behavior with a settings evidence report
-- Track risk movement with a dedicated trend view
-- Manage past reports from the Dashboard (search, filter, sort, archive, delete)
-- View detailed security findings
-- Track findings by severity and category
-- Executive summary generation
+- **Risk ring** with colour-coded risk level and score.
+- **Severity chip row** showing Critical / High / Medium / Low / Info finding counts at a glance.
+- **Score Analysis** panel with weighted-findings breakdown and per-type contribution bar chart.
+- **Community Intelligence** panel with side-by-side Marketplace and GitHub signal cards.
+- **Grouped finding cards** with severity badges, CVE advisory links, confidence indicators, and remediation guidance.
+- **Top score-contributor table** showing the highest-weighted findings driving the score.
+
+### 📈 Reports Center
+Six export formats covering every stakeholder need:
+
+| Format | Audience | Content |
+|---|---|---|
+| Security Report (JSON) | Tooling / CI | Machine-readable full findings, registries, score breakdowns |
+| Security Report (Markdown) | Developers | Full findings with CVE, Vulnerability, Behavioral, Over-Privileged, Reputation sections |
+| Security Report (HTML) | Developers | Interactive visual report with the same five finding sections |
+| Executive View (Markdown) | Management | One-page risk snapshot, distribution table, recommendations |
+| Executive View (HTML) | Management | Styled one-page executive summary ready to share |
+| Extension Breakdown | Per-extension audit | Deep-dive for a single extension: score analysis, all five finding sections, trust assessment |
+
+All reports are managed from the **Dashboard → Reports Center** with search, format filtering, sort, archive, and delete.
 
 ### 🔐 Policy Enforcement & Governance
-- Maintain allow/block lists for extensions
-- Configure risk-based policies
-- Automated policy enforcement
-- Enforce blocklist precedence over allowlist with conflict guardrails
-- Time-bound false-positive suppressions with expiration
-- Detect stale scan data and show freshness indicators in tree views
-- Centralized policy management for any VS Code user
-- Bulk policy management
+- **Checklist-style Allow/Block Extension** commands — multi-select quick picks let you add or remove multiple extensions in one action.
+- **Blocklist precedence** — blocklist always overrides allowlist when both apply to the same extension, with no silent conflicts.
+- **Timed suppressions** — suppress validated false positives for a configurable duration; they expire automatically and are tracked in the settings-verification report.
+- **Risk threshold alerts** — configurable notifications when extensions reach HIGH or CRITICAL, including an alert when an allowlisted extension escalates in risk.
+- **Stale scan indicators** — tree view shows freshness status so you know when a result is based on outdated data.
 
-## 🆕 Version 0.3.4 Highlights
+### 📊 Risk Trend View
+- Compare current scan scores against prior scans to see which extensions improved, worsened, or are newly high-risk.
+- Delta indicators show movement across the Critical / High / Medium / Low / Safe distribution.
 
-- **Redesigned Extension Detail view** now renders as a visual technical breakdown instead of a flat report:
-  - Rich card-based layout with hero header, risk ring, severity chips, and metadata grid
-  - Community intelligence panel with side-by-side Marketplace and GitHub signal cards
-  - Grouped finding cards with severity badges, CVE advisory links, and confidence indicators
-  - Top score-contributor table with weighted values for risk-driver transparency
-- **Improved GitHub repository validation**:
-  - Enhanced URL extraction from `repository`, `repository.repo`, `bugs.url`, and `homepage` fields
-  - Robust URL parsing for `git+https://`, `git+ssh://`, `git@github.com:owner/repo` SSH, and standard HTTPS formats
-  - HTTP-specific error messages: 404 (not found/private), 403 (rate limit), 422 (invalid path)
-  - New REP_010 positive finding for well-maintained repos (100+ stars, <50 open issues)
-  - REP_003 now triggers only on actual lookup failures, not missing URLs
-- **Updated Beylim SVG logo** displayed centered in the Dashboard hero section
-- **Scope-safe reporting clarity** across full, executive, and extension reports:
-  - side-by-side comparison of extension risk-level counts vs finding-severity counts
-  - explicit labels for all-findings totals vs subset tables
-  - extension-only scope messaging in extension breakdown reports
-- **Detailed findings now include explicit finding type labels** in JSON, Markdown, and HTML exports.
-- **Configurable detailed finding filtering** via `securityAuditor.reportDetailedFindingTypes`.
-- **Configurable risk type weighting** via `securityAuditor.findingTypeWeights` with recommended baseline defaults:
-  - CVE `1.6`, Vulnerability `1.2`, Over-Privileged `0.75`, Reputation `0.5`, Behavioral `1.3`
-- **Expanded in-product deep dive** (`How Scanning Works`) with:
-  - end-to-end scan pipeline
-  - score interpretation guidance
-  - active settings display
-  - glossary of key terms
-- **NVD/OSV evidence model and telemetry remain aligned** with settings-verification output.
+### 🔬 Settings Verification Report
+Run **Verify Settings Effectiveness** to get a runtime evidence report proving how your current configuration is influencing scanner behaviour — active weights, sensitivity level, trusted/untrusted average scores, and detailed-finding type filter status.
 
-## 🆕 Version 0.3.6 Highlights
+### ⚙️ How Scanning Works Panel
+Open **How Scanning Works** from the Dashboard for a full rationale guide covering:
+- Why each scanning layer exists and what it uniquely catches.
+- How scores are calculated and why the weighted model beats binary pass/fail.
+- Recommended weight baselines and safe tuning guidance.
+- Your active settings and finding type filter in context.
+- Full glossary of every scanner term.
 
-- **All five risk levels always visible** in Scan Results tree view — zero-count groups display as non-expandable instead of being hidden.
+## 🆕 What's New in 0.3.6
+
+- **Trusted vendor CRITICAL cap** — trusted publishers (Microsoft, GitHub, Red Hat, etc.) without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79). They cannot reach CRITICAL on over-privileged or reputation signals alone. Toggle with `securityAuditor.enableTrustedVendorScoring`.
+- **Category bonus scaling** — category bonuses are now scaled by the trust multiplier for trusted vendors, ensuring consistent risk reduction across all scoring components. Score Analysis math is always self-consistent.
+- **Checklist-style Allow/Block Extension** — multi-select quick picks replace the old single-action commands. Check to add, uncheck to remove, all in one step.
+- **All five risk level groups always visible** in the Scan Results tree, even when zero extensions fall in a group.
 - **All five finding type driver counts** (CVE, Vulnerability, Over-Privileged, Behavioral, Reputation) shown in tree view group descriptions and tooltips.
-- **Dedicated detail sections for all five finding types** in every report format: Vulnerability Findings, Behavioral Findings, and Reputation Findings join the existing CVE and Over-Privileged sections.
-- **Scoring Methodology section** embedded in every report format (JSON, Markdown, HTML, Executive, Extension) explaining the complete formula, weights, multipliers, and risk thresholds.
-- **Trusted vendor CRITICAL cap** — trusted publishers without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79); category bonuses are scaled by the trust multiplier for consistent reduction.
-- **`enableTrustedVendorScoring` setting** — toggle all trusted vendor scoring reductions on/off.
-- **Checklist-style Allow/Block Extension** commands with multi-select quick picks for managing policy lists.
-- **JSON export expanded** with `vulnerabilityRegistry`, `behavioralRegistry`, and `reputationRegistry` arrays.
-- **Documentation fully synchronized** across ARCHITECTURE.md, PROJECT_SUMMARY.md, DEVELOPMENT.md, USER_GUIDE.md, CHANGELOG.md, and README.md.
-
-Detailed release narrative:
-
-- `release-notes/BSA Release Notes V0.3.4.md`
+- **Dedicated report sections for all five finding types** across JSON, Markdown, HTML, Executive, and Extension Breakdown formats.
+- **Expanded How Scanning Works panel** — full rationale guide covering why each scanning layer exists, what it uniquely catches, and how the scoring model is designed.
+- **`enableTrustedVendorScoring` setting** — new toggle to enable/disable all trusted vendor scoring reductions.
 
 ## 📘 0.3 Deep Dive Guide
 
