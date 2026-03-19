@@ -463,7 +463,7 @@ Each security finding includes:
 ### For Organizations
 - Maintain approved extension lists
 - Block high-risk extensions automatically
-- Monitor AI-powered coding assistants
+- Flag extensions that transmit data to AI service endpoints
 - Audit extension permissions and capabilities
 - Generate executive security reports
 - Ensure compliance with company security policies

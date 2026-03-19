@@ -219,6 +219,25 @@ export class ReportGeneratorService {
     const behavioralRegistry = mapGenericRows(behavioralRows, this.findingTypeLabel(FindingType.BEHAVIORAL));
     const reputationRegistry = mapGenericRows(reputationRows, this.findingTypeLabel(FindingType.REPUTATION));
 
+    const aiRows = this.collectAiServiceFindingsFromReport(report);
+    const aiServiceUsage = {
+      detected: aiRows.length > 0,
+      totalFindings: aiRows.length,
+      extensions: [...new Set(aiRows.map(r => r.extensionId))].map(id => {
+        const matches = aiRows.filter(r => r.extensionId === id);
+        return {
+          extensionName: matches[0].extensionName,
+          extensionId: id,
+          findings: matches.map(m => ({
+            severity: m.finding.severity,
+            title: m.finding.title,
+            description: m.finding.description,
+            evidence: m.finding.evidence
+          }))
+        };
+      })
+    };
+
     // Convert Map to object for JSON serialization
     const reportData = {
       ...report,
@@ -232,7 +251,8 @@ export class ReportGeneratorService {
       overPrivilegedRegistry,
       vulnerabilityRegistry,
       behavioralRegistry,
-      reputationRegistry
+      reputationRegistry,
+      aiServiceUsage
     };
 
     return JSON.stringify(reportData, null, 2);
@@ -336,6 +356,21 @@ export class ReportGeneratorService {
     md += `| Over-Privileged | ${typeCounts.overPrivileged} |\n`;
     md += `| Reputation | ${typeCounts.reputation} |\n`;
     md += `| Behavioral | ${typeCounts.behavioral} |\n\n`;
+
+    const aiReportRows = this.collectAiServiceFindingsFromReport(report);
+    md += '## AI Service Usage\n\n';
+    if (aiReportRows.length === 0) {
+      md += '- No AI service integrations were detected.\n\n';
+    } else {
+      const aiExtIds = [...new Set(aiReportRows.map(r => r.extensionId))];
+      md += `**${aiReportRows.length}** AI-related finding(s) detected across **${aiExtIds.length}** extension(s).\n\n`;
+      md += '| Extension | Extension ID | Finding | Severity | Evidence |\n';
+      md += '|---|---|---|---|---|\n';
+      for (const row of aiReportRows) {
+        md += `| ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.finding.title)} | ${this.markdownSeverityLabel(row.finding.severity)} | ${this.markdownCell(row.finding.evidence)} |\n`;
+      }
+      md += '\n';
+    }
 
     md += '## Since Last Scan\n\n';
     if (report.trend?.hasBaseline) {
@@ -504,7 +539,9 @@ export class ReportGeneratorService {
     md += `- **Medium Risk Extensions:** ${medium}\n`;
     md += `- **Known CVE Findings:** ${cveFindings}\n`;
     md += `- **Over-Privileged Findings:** ${overPrivilegedRows.length}\n`;
-    md += `- **Extensions Behind Latest Version:** ${updateGaps.length}\n\n`;
+    md += `- **Extensions Behind Latest Version:** ${updateGaps.length}\n`;
+    const aiExecRows = this.collectAiServiceFindingsFromScanResults(scanResults);
+    md += `- **AI Service Findings:** ${aiExecRows.length}\n\n`;
 
     md += '## Critical and High Comparison\n\n';
     md += '| Metric | Critical | High |\n';
@@ -628,6 +665,20 @@ export class ReportGeneratorService {
       md += '\n';
     }
 
+    md += '## AI Service Usage\n\n';
+    if (aiExecRows.length === 0) {
+      md += '- No AI service integrations were detected.\n\n';
+    } else {
+      const aiExecExtIds = [...new Set(aiExecRows.map(r => r.extensionId))];
+      md += `**${aiExecRows.length}** AI-related finding(s) across **${aiExecExtIds.length}** extension(s).\n\n`;
+      md += '| Extension | Extension ID | Finding | Severity |\n';
+      md += '|---|---|---|---|\n';
+      for (const row of aiExecRows) {
+        md += `| ${this.markdownCell(row.extensionName)} | ${this.markdownCell(row.extensionId)} | ${this.markdownCell(row.finding.title)} | ${this.markdownSeverityLabel(row.finding.severity)} |\n`;
+      }
+      md += '\n';
+    }
+
     md += '## Update Gaps\n\n';
     if (updateGaps.length === 0) {
       md += '- No update gaps detected from Marketplace signals.\n\n';
@@ -676,6 +727,7 @@ export class ReportGeneratorService {
     const overPrivilegedSeverityCounts = this.getSeverityCountsFromRows(overPrivilegedRows);
     const cveFindings = cveRows.length;
     const findingSeverityCounts = this.getSeverityCounts(scanResults.flatMap(result => result.findings));
+    const aiHtmlExecRows = this.collectAiServiceFindingsFromScanResults(scanResults);
 
     const topRisks = [...scanResults]
       .sort((a, b) => b.riskScore - a.riskScore)
@@ -1235,6 +1287,7 @@ export class ReportGeneratorService {
       <article class="metric"><div class="metric-value medium">${medium}</div><div class="metric-label">Medium</div></article>
       <article class="metric"><div class="metric-value">${cveFindings}</div><div class="metric-label">Known CVEs</div></article>
       <article class="metric"><div class="metric-value">${updateGaps.length}</div><div class="metric-label">Update Gaps</div></article>
+      <article class="metric"><div class="metric-value">${aiHtmlExecRows.length}</div><div class="metric-label">AI Service</div></article>
     </section>
 
     <section class="panel">
@@ -1339,6 +1392,32 @@ export class ReportGeneratorService {
       <h2 class="panel-title">Reputation Findings</h2>
       ${reputationRegistryMarkup}
     </section>
+
+    <section class="panel">
+      <h2 class="panel-title">AI Service Usage</h2>
+      ${aiHtmlExecRows.length > 0
+        ? `<p><strong>${aiHtmlExecRows.length}</strong> AI-related finding(s) across <strong>${[...new Set(aiHtmlExecRows.map(r => r.extensionId))].length}</strong> extension(s).</p>
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Severity</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${aiHtmlExecRows.map(row => `
+            <tr>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.finding.title)}</td>
+              <td>${this.severityBadgeHtml(row.finding.severity)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+        : '<div class="empty-state">No AI service integrations were detected.</div>'}
+    </section>
   </main>
 </body>
 </html>`;
@@ -1419,6 +1498,20 @@ export class ReportGeneratorService {
     md += `| Over-Privileged | ${typeCounts.overPrivileged} |\n`;
     md += `| Reputation | ${typeCounts.reputation} |\n`;
     md += `| Behavioral | ${typeCounts.behavioral} |\n\n`;
+
+    const aiExtRows = this.collectAiServiceFindings(extensionFindings);
+    md += '## AI Service Usage\n\n';
+    if (aiExtRows.length === 0) {
+      md += '- No AI service integrations were detected for this extension.\n\n';
+    } else {
+      md += `**${aiExtRows.length}** AI-related finding(s) detected.\n\n`;
+      md += '| Finding | Severity | Evidence |\n';
+      md += '|---|---|---|\n';
+      for (const f of aiExtRows) {
+        md += `| ${this.markdownCell(f.title)} | ${this.markdownSeverityLabel(f.severity)} | ${this.markdownCell(f.evidence)} |\n`;
+      }
+      md += '\n';
+    }
 
     if (scanResult.riskBreakdown) {
       const contributionRows = [
@@ -2298,6 +2391,7 @@ export class ReportGeneratorService {
         <article class="metric"><div class="metric-value">${typeCounts.overPrivileged}</div><div class="metric-label">Over-Privileged</div></article>
         <article class="metric"><div class="metric-value">${typeCounts.behavioral}</div><div class="metric-label">Behavioral</div></article>
         <article class="metric"><div class="metric-value">${typeCounts.reputation}</div><div class="metric-label">Reputation</div></article>
+        <article class="metric"><div class="metric-value">${this.collectAiServiceFindings(extensionFindings).length}</div><div class="metric-label">AI Service</div></article>
       </div>
     </section>
 
@@ -2346,6 +2440,33 @@ export class ReportGeneratorService {
     <section class="panel">
       <h2 class="panel-title">Reputation Findings</h2>
       ${reputationRegistryMarkup}
+    </section>
+
+    <section class="panel">
+      <h2 class="panel-title">AI Service Usage</h2>
+      ${(() => {
+        const aiExtFindings = this.collectAiServiceFindings(extensionFindings);
+        return aiExtFindings.length > 0
+          ? `<p><strong>${aiExtFindings.length}</strong> AI-related finding(s) detected.</p>
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Finding</th>
+            <th>Severity</th>
+            <th>Evidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${aiExtFindings.map(f => `
+            <tr>
+              <td>${this.escapeHtml(f.title)}</td>
+              <td>${this.severityBadgeHtml(f.severity)}</td>
+              <td>${this.escapeHtml(f.evidence)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+          : '<div class="empty-state">No AI service integrations were detected for this extension.</div>';
+      })()}
     </section>
 
     <section class="panel">
@@ -3308,6 +3429,37 @@ export class ReportGeneratorService {
       ${reputationRegistryMarkup}
     </section>
 
+    <section class="panel">
+      <h2 class="panel-title">AI Service Usage</h2>
+      ${(() => {
+        const aiCompRows = this.collectAiServiceFindingsFromReport(report);
+        return aiCompRows.length > 0
+          ? `<p><strong>${aiCompRows.length}</strong> AI-related finding(s) across <strong>${[...new Set(aiCompRows.map(r => r.extensionId))].length}</strong> extension(s).</p>
+      <table class="registry-table">
+        <thead>
+          <tr>
+            <th>Extension</th>
+            <th>Extension ID</th>
+            <th>Finding</th>
+            <th>Severity</th>
+            <th>Evidence</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${aiCompRows.map(row => `
+            <tr>
+              <td>${this.escapeHtml(row.extensionName)}</td>
+              <td>${this.escapeHtml(row.extensionId)}</td>
+              <td>${this.escapeHtml(row.finding.title)}</td>
+              <td>${this.severityBadgeHtml(row.finding.severity)}</td>
+              <td>${this.escapeHtml(row.finding.evidence)}</td>
+            </tr>`).join('')}
+        </tbody>
+      </table>`
+          : '<div class="empty-state">No AI service integrations were detected.</div>';
+      })()}
+    </section>
+
     <section class="panel recommendations">
       <h2 class="panel-title">Recommended Actions</h2>
       <ul class="recommendations-list">
@@ -3789,6 +3941,29 @@ export class ReportGeneratorService {
       .replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;')
       .replace(/'/g, '&#39;');
+  }
+
+  private collectAiServiceFindings(findings: SecurityFinding[]): SecurityFinding[] {
+    return findings.filter(f => f.category === FindingCategory.AI_INTEGRATION);
+  }
+
+  private collectAiServiceFindingsFromScanResults(scanResults: ScanResult[]): { extensionName: string; extensionId: string; finding: SecurityFinding }[] {
+    const rows: { extensionName: string; extensionId: string; finding: SecurityFinding }[] = [];
+    for (const result of scanResults) {
+      for (const finding of result.findings) {
+        if (finding.category === FindingCategory.AI_INTEGRATION) {
+          rows.push({ extensionName: result.extensionInfo.displayName, extensionId: result.extensionInfo.id, finding });
+        }
+      }
+    }
+    return rows;
+  }
+
+  private collectAiServiceFindingsFromReport(report: AuditReport): { extensionName: string; extensionId: string; finding: SecurityFinding }[] {
+    if (report.scanResults && report.scanResults.length > 0) {
+      return this.collectAiServiceFindingsFromScanResults(report.scanResults);
+    }
+    return this.collectAiServiceFindings(report.findings).map(f => ({ extensionName: 'Unknown', extensionId: 'unknown', finding: f }));
   }
 
   /**
