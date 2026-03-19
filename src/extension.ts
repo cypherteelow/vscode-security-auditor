@@ -1524,41 +1524,299 @@ async function showTrendView(): Promise<void> {
       noLongerObserved: 0
     };
 
-  let content = '# Risk Trend View\n\n';
-  content += `**Latest Scan:** ${new Date(latest.scannedAt).toLocaleString()}\n`;
-  content += `**Saved Snapshots:** ${history.length}\n\n`;
-
-  content += '## Since Last Scan\n\n';
-  if (!trend.hasBaseline) {
-    content += '- No prior baseline is available yet.\n\n';
-  } else {
-    content += `- Previous scan: ${new Date(trend.previousScannedAt || '').toLocaleString()}\n`;
-    content += `- Risk movement: higher ${trend.movedToHigherRisk}, lower ${trend.movedToLowerRisk}, unchanged ${trend.unchangedRisk}\n`;
-    content += `- Population change: newly observed ${trend.newlyObserved}, no longer observed ${trend.noLongerObserved}\n`;
-    content += `- Risk-level deltas: critical ${trend.riskDistributionDelta.critical >= 0 ? '+' : ''}${trend.riskDistributionDelta.critical}, high ${trend.riskDistributionDelta.high >= 0 ? '+' : ''}${trend.riskDistributionDelta.high}, medium ${trend.riskDistributionDelta.medium >= 0 ? '+' : ''}${trend.riskDistributionDelta.medium}, low ${trend.riskDistributionDelta.low >= 0 ? '+' : ''}${trend.riskDistributionDelta.low}, safe ${trend.riskDistributionDelta.safe >= 0 ? '+' : ''}${trend.riskDistributionDelta.safe}\n\n`;
-  }
-
-  content += '## Recent Snapshot History\n\n';
-  for (const snapshot of [...history].slice(-12).reverse()) {
-    content += `- ${new Date(snapshot.scannedAt).toLocaleString()} | C ${snapshot.distribution.critical}, H ${snapshot.distribution.high}, M ${snapshot.distribution.medium}, L ${snapshot.distribution.low}, S ${snapshot.distribution.safe}\n`;
-  }
-
-  const panelTitle = 'Security Risk Trend View';
   const trendPanel = vscode.window.createWebviewPanel(
     'securityTrendView',
-    panelTitle,
+    'Security Risk Trend View',
     vscode.ViewColumn.Active,
-    {
-      enableScripts: false,
-      retainContextWhenHidden: true
-    }
+    { enableScripts: false, retainContextWhenHidden: true }
   );
 
-  trendPanel.webview.html = buildHtmlPanelDocument(
-    panelTitle,
-    'Risk-level movement and delta tracking across scans.',
-    markdownToHtmlBlocks(content)
-  );
+  trendPanel.webview.html = buildTrendViewHtml(history, trend, latest);
+}
+
+function buildTrendViewHtml(
+  history: StoredScanSnapshot[],
+  trend: ScanTrendSummary,
+  latest: StoredScanSnapshot
+): string {
+  const esc = escapeHtml;
+  const fmtDelta = (n: number): string => (n >= 0 ? '+' : '') + n;
+  const fmtDate = (iso: string): string => new Date(iso).toLocaleString();
+  const totalExts = latest.distribution.critical + latest.distribution.high + latest.distribution.medium + latest.distribution.low + latest.distribution.safe;
+
+  // --- SVG Area Chart: risk distribution over time ---
+  const chartW = 780;
+  const chartH = 220;
+  const padL = 38;
+  const padR = 10;
+  const padT = 10;
+  const padB = 28;
+  const plotW = chartW - padL - padR;
+  const plotH = chartH - padT - padB;
+  const snapshots = history.slice(-20);
+  const n = snapshots.length;
+  const maxTotal = Math.max(...snapshots.map(s => s.distribution.critical + s.distribution.high + s.distribution.medium + s.distribution.low + s.distribution.safe), 1);
+
+  const levels: { key: keyof StoredScanSnapshot['distribution']; color: string; label: string }[] = [
+    { key: 'safe', color: '#2f7f7f', label: 'Safe' },
+    { key: 'low', color: '#3e8f4a', label: 'Low' },
+    { key: 'medium', color: '#b7a120', label: 'Medium' },
+    { key: 'high', color: '#d97a1a', label: 'High' },
+    { key: 'critical', color: '#c93a3a', label: 'Critical' }
+  ];
+
+  // Build stacked paths (bottom-up)
+  const stackedPaths: string[] = [];
+  const cumulativeBottom: number[][] = snapshots.map(() => 0) as unknown as number[][];
+  const cumBottom: number[] = new Array(n).fill(0);
+
+  for (const level of levels) {
+    const topY: number[] = [];
+    for (let i = 0; i < n; i++) {
+      const val = snapshots[i].distribution[level.key];
+      cumBottom[i] += val;
+      topY.push(padT + plotH - (cumBottom[i] / maxTotal) * plotH);
+    }
+    const bottomY: number[] = topY.map((_, i) => padT + plotH - ((cumBottom[i] - snapshots[i].distribution[level.key]) / maxTotal) * plotH);
+
+    const xPoints = topY.map((_, i) => padL + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW));
+    let d = 'M' + xPoints.map((x, i) => x + ',' + topY[i]).join(' L');
+    d += ' L' + xPoints.slice().reverse().map((x, i) => x + ',' + bottomY[n - 1 - i]).join(' L');
+    d += ' Z';
+    stackedPaths.push('<path d="' + d + '" fill="' + level.color + '" opacity="0.75"/>');
+  }
+
+  // Y-axis grid lines
+  const gridLines: string[] = [];
+  const yTicks = 5;
+  for (let i = 0; i <= yTicks; i++) {
+    const y = padT + (i / yTicks) * plotH;
+    const val = Math.round(maxTotal * (1 - i / yTicks));
+    gridLines.push('<line x1="' + padL + '" y1="' + y + '" x2="' + (padL + plotW) + '" y2="' + y + '" stroke="#d8e0e8" stroke-width="1"/>');
+    gridLines.push('<text x="' + (padL - 6) + '" y="' + (y + 4) + '" text-anchor="end" font-size="10" fill="#5c7386">' + val + '</text>');
+  }
+
+  // X-axis labels
+  const xLabels: string[] = [];
+  const labelStep = Math.max(1, Math.floor(n / 6));
+  for (let i = 0; i < n; i += labelStep) {
+    const x = padL + (n === 1 ? plotW / 2 : (i / (n - 1)) * plotW);
+    const d = new Date(snapshots[i].scannedAt);
+    const label = (d.getMonth() + 1) + '/' + d.getDate();
+    xLabels.push('<text x="' + x + '" y="' + (chartH - 4) + '" text-anchor="middle" font-size="10" fill="#5c7386">' + label + '</text>');
+  }
+  // Always label the last point
+  if (n > 1 && (n - 1) % labelStep !== 0) {
+    const x = padL + plotW;
+    const d = new Date(snapshots[n - 1].scannedAt);
+    const label = (d.getMonth() + 1) + '/' + d.getDate();
+    xLabels.push('<text x="' + x + '" y="' + (chartH - 4) + '" text-anchor="middle" font-size="10" fill="#5c7386">' + label + '</text>');
+  }
+
+  const areaChart = '<svg viewBox="0 0 ' + chartW + ' ' + chartH + '" style="width:100%;height:auto;display:block;">'
+    + gridLines.join('')
+    + stackedPaths.join('')
+    + xLabels.join('')
+    + '</svg>';
+
+  // Legend
+  const legendHtml = levels.slice().reverse().map(l =>
+    '<span style="display:inline-flex;align-items:center;gap:5px;margin-right:14px;">'
+    + '<span style="width:12px;height:12px;border-radius:3px;background:' + l.color + ';display:inline-block;"></span>'
+    + '<span style="font-size:12px;color:#32495a;">' + l.label + '</span></span>'
+  ).join('');
+
+  // --- Delta Bar Chart ---
+  const deltaKeys: { key: keyof ScanTrendSummary['riskDistributionDelta']; color: string; label: string }[] = [
+    { key: 'critical', color: '#c93a3a', label: 'Critical' },
+    { key: 'high', color: '#d97a1a', label: 'High' },
+    { key: 'medium', color: '#b7a120', label: 'Medium' },
+    { key: 'low', color: '#3e8f4a', label: 'Low' },
+    { key: 'safe', color: '#2f7f7f', label: 'Safe' }
+  ];
+  const deltaMax = Math.max(1, ...deltaKeys.map(k => Math.abs(trend.riskDistributionDelta[k.key])));
+
+  const deltaBars = deltaKeys.map(k => {
+    const val = trend.riskDistributionDelta[k.key];
+    const pct = Math.round((Math.abs(val) / deltaMax) * 100);
+    const isPos = val >= 0;
+    return '<div style="display:grid;grid-template-columns:80px 1fr 42px;align-items:center;gap:8px;height:28px;">'
+      + '<span style="font-size:12px;color:#32495a;text-align:right;">' + k.label + '</span>'
+      + '<div style="position:relative;height:18px;background:#edf4f7;border-radius:4px;overflow:hidden;">'
+      + '<div style="position:absolute;' + (isPos ? 'left:50%' : 'right:50%') + ';width:' + (pct / 2) + '%;height:100%;background:' + k.color + ';opacity:0.75;border-radius:' + (isPos ? '0 4px 4px 0' : '4px 0 0 4px') + ';"></div>'
+      + '<div style="position:absolute;left:50%;top:0;bottom:0;width:1px;background:#5c7386;"></div>'
+      + '</div>'
+      + '<span style="font-size:13px;font-weight:600;color:' + (val > 0 ? '#c93a3a' : val < 0 ? '#3e8f4a' : '#5c7386') + ';">' + fmtDelta(val) + '</span>'
+      + '</div>';
+  }).join('');
+
+  // --- Current Distribution Donut ---
+  const donutR = 60;
+  const donutStroke = 20;
+  const donutCirc = 2 * Math.PI * donutR;
+  let donutOffset = 0;
+  const donutSegments = levels.slice().reverse().map(l => {
+    const val = latest.distribution[l.key];
+    const pct = totalExts > 0 ? val / totalExts : 0;
+    const dash = pct * donutCirc;
+    const gap = donutCirc - dash;
+    const seg = '<circle cx="80" cy="80" r="' + donutR + '" fill="none" stroke="' + l.color + '" stroke-width="' + donutStroke + '" '
+      + 'stroke-dasharray="' + dash.toFixed(2) + ' ' + gap.toFixed(2) + '" '
+      + 'stroke-dashoffset="' + (-donutOffset).toFixed(2) + '" opacity="0.85"/>';
+    donutOffset += dash;
+    return seg;
+  }).join('');
+
+  const donutSvg = '<svg viewBox="0 0 160 160" style="width:140px;height:140px;">'
+    + donutSegments
+    + '<text x="80" y="76" text-anchor="middle" font-size="28" font-weight="700" fill="#10222f">' + totalExts + '</text>'
+    + '<text x="80" y="94" text-anchor="middle" font-size="11" fill="#5c7386">extensions</text>'
+    + '</svg>';
+
+  // --- Movement summary metrics ---
+  const movementCards = [
+    { label: 'Higher Risk', value: trend.movedToHigherRisk, color: '#c93a3a', icon: '&#9650;' },
+    { label: 'Lower Risk', value: trend.movedToLowerRisk, color: '#3e8f4a', icon: '&#9660;' },
+    { label: 'Unchanged', value: trend.unchangedRisk, color: '#5c7386', icon: '&#9644;' },
+    { label: 'Newly Observed', value: trend.newlyObserved, color: '#1f83d6', icon: '&#43;' },
+    { label: 'No Longer Seen', value: trend.noLongerObserved, color: '#8a6d3b', icon: '&#8722;' }
+  ].map(m =>
+    '<article style="background:#f4f8fc;border:1px solid #d8e0e8;border-radius:10px;padding:12px 14px;text-align:center;">'
+    + '<div style="font-size:24px;font-weight:700;color:' + m.color + ';">' + m.icon + ' ' + m.value + '</div>'
+    + '<div style="font-size:11px;color:#5c7386;margin-top:2px;">' + m.label + '</div>'
+    + '</article>'
+  ).join('');
+
+  // --- Snapshot History Table ---
+  const historySlice = [...history].slice(-20).reverse();
+  const historyRows = historySlice.map((snap, idx) => {
+    const total = snap.distribution.critical + snap.distribution.high + snap.distribution.medium + snap.distribution.low + snap.distribution.safe;
+    const rowBg = idx % 2 === 0 ? '#ffffff' : '#f9fbfd';
+    return '<tr style="background:' + rowBg + ';">'
+      + '<td style="padding:7px 10px;font-size:12px;color:#32495a;white-space:nowrap;">' + esc(fmtDate(snap.scannedAt)) + '</td>'
+      + '<td style="padding:7px 10px;text-align:center;">' + (snap.distribution.critical > 0 ? '<span style="background:#c93a3a;color:#fff;border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;">' + snap.distribution.critical + '</span>' : '<span style="color:#bcc8d3;">0</span>') + '</td>'
+      + '<td style="padding:7px 10px;text-align:center;">' + (snap.distribution.high > 0 ? '<span style="background:#d97a1a;color:#fff;border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;">' + snap.distribution.high + '</span>' : '<span style="color:#bcc8d3;">0</span>') + '</td>'
+      + '<td style="padding:7px 10px;text-align:center;">' + (snap.distribution.medium > 0 ? '<span style="background:#b7a120;color:#fff;border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;">' + snap.distribution.medium + '</span>' : '<span style="color:#bcc8d3;">0</span>') + '</td>'
+      + '<td style="padding:7px 10px;text-align:center;">' + (snap.distribution.low > 0 ? '<span style="background:#3e8f4a;color:#fff;border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;">' + snap.distribution.low + '</span>' : '<span style="color:#bcc8d3;">0</span>') + '</td>'
+      + '<td style="padding:7px 10px;text-align:center;">' + (snap.distribution.safe > 0 ? '<span style="background:#2f7f7f;color:#fff;border-radius:4px;padding:1px 7px;font-size:11px;font-weight:600;">' + snap.distribution.safe + '</span>' : '<span style="color:#bcc8d3;">0</span>') + '</td>'
+      + '<td style="padding:7px 10px;text-align:center;font-size:12px;color:#32495a;font-weight:600;">' + total + '</td>'
+      + '</tr>';
+  }).join('');
+
+  // --- Sparkline per risk level (mini line charts) ---
+  const sparkW = 120;
+  const sparkH = 32;
+  const sparklines = levels.slice().reverse().map(l => {
+    const vals = snapshots.map(s => s.distribution[l.key]);
+    const sparkMax = Math.max(...vals, 1);
+    const points = vals.map((v, i) => {
+      const x = n === 1 ? sparkW / 2 : (i / (n - 1)) * sparkW;
+      const y = sparkH - 2 - ((v / sparkMax) * (sparkH - 4));
+      return x + ',' + y;
+    }).join(' ');
+    return '<div style="display:flex;align-items:center;gap:8px;">'
+      + '<span style="width:60px;font-size:12px;color:#32495a;text-align:right;">' + l.label + '</span>'
+      + '<svg viewBox="0 0 ' + sparkW + ' ' + sparkH + '" style="width:' + sparkW + 'px;height:' + sparkH + 'px;">'
+      + '<polyline points="' + points + '" fill="none" stroke="' + l.color + '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>'
+      + '</svg>'
+      + '<span style="font-size:13px;font-weight:600;color:' + l.color + ';">' + vals[vals.length - 1] + '</span>'
+      + '</div>';
+  }).join('');
+
+  return '<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8">\n<meta name="viewport" content="width=device-width, initial-scale=1.0">\n<title>Security Risk Trend View</title>\n<style>\n'
+    + ':root{--ink-900:#10222f;--ink-700:#32495a;--ink-500:#5c7386;--line:#d8e0e8;--card:#fff;--bg-a:#f4f8fc;--bg-b:#edf4f7;--shadow:0 10px 26px rgba(16,34,47,.12);--radius-lg:14px;--radius-md:10px;}\n'
+    + '*{box-sizing:border-box;}\n'
+    + 'body{margin:0;background:radial-gradient(120% 90% at -10% -20%,rgba(31,131,214,.20),transparent 65%),radial-gradient(120% 90% at 110% -10%,rgba(0,168,107,.16),transparent 60%),linear-gradient(170deg,var(--bg-a),var(--bg-b));color:var(--ink-900);font-family:"Segoe UI Variable Text","Trebuchet MS","Verdana",sans-serif;line-height:1.5;padding:18px;}\n'
+    + '.shell{max-width:1080px;margin:0 auto;display:grid;gap:12px;}\n'
+    + '.hero,.panel{border:1px solid var(--line);border-radius:var(--radius-lg);background:var(--card);box-shadow:var(--shadow);}\n'
+    + '.hero{padding:18px;background:linear-gradient(130deg,rgba(31,131,214,.14),rgba(0,168,107,.08),#fff 66%);}\n'
+    + '.eyebrow{margin:0;font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-500);font-weight:700;}\n'
+    + 'h1{margin:6px 0;font-size:28px;line-height:1.15;font-family:"Bahnschrift","Segoe UI Semibold",sans-serif;}\n'
+    + '.hero-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px;}\n'
+    + '.chip{font-size:11px;padding:3px 10px;border-radius:20px;background:#edf4f7;color:var(--ink-700);border:1px solid var(--line);}\n'
+    + '.panel{padding:16px;}\n'
+    + '.panel-title{margin:0 0 10px;font-size:16px;font-family:"Bahnschrift","Segoe UI Semibold",sans-serif;color:var(--ink-900);}\n'
+    + '.split{display:grid;grid-template-columns:1fr 1fr;gap:12px;}\n'
+    + '.split-3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px;}\n'
+    + '.movement-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;}\n'
+    + 'table{width:100%;border-collapse:collapse;}\n'
+    + 'th{padding:8px 10px;text-align:center;font-size:11px;color:var(--ink-500);font-weight:700;text-transform:uppercase;letter-spacing:.05em;border-bottom:2px solid var(--line);background:#f9fbfd;}\n'
+    + 'th:first-child{text-align:left;}\n'
+    + 'td{border-bottom:1px solid #eef2f6;}\n'
+    + '@media(max-width:820px){.split,.split-3{grid-template-columns:1fr;}.movement-grid{grid-template-columns:repeat(3,1fr);}}\n'
+    + '@media(max-width:520px){.movement-grid{grid-template-columns:repeat(2,1fr);}}\n'
+    + '</style>\n</head>\n<body>\n<main class="shell">\n'
+
+    // Hero
+    + '<section class="hero">\n'
+    + '<p class="eyebrow">BEYLIM VSC Scanner</p>\n'
+    + '<h1>Risk Trend View</h1>\n'
+    + '<div class="hero-chips">\n'
+    + '<span class="chip">Latest scan: ' + esc(fmtDate(latest.scannedAt)) + '</span>\n'
+    + '<span class="chip">Snapshots: ' + history.length + ' / ' + MAX_SCAN_HISTORY + '</span>\n'
+    + '<span class="chip">Extensions: ' + totalExts + '</span>\n'
+    + (trend.hasBaseline
+      ? '<span class="chip">' + trend.movedToHigherRisk + ' moved higher | ' + trend.movedToLowerRisk + ' moved lower</span>\n'
+      : '<span class="chip">First scan &mdash; no baseline yet</span>\n')
+    + '</div>\n'
+    + '</section>\n'
+
+    // Movement Summary Cards
+    + '<section class="panel">\n'
+    + '<h2 class="panel-title">Risk Movement Since Last Scan</h2>\n'
+    + (trend.hasBaseline
+      ? '<div class="movement-grid">' + movementCards + '</div>'
+      : '<p style="color:#5c7386;font-size:13px;">No prior baseline is available yet. Movement tracking begins after the second scan.</p>')
+    + '\n</section>\n'
+
+    // Area Chart + Donut side by side
+    + '<div class="split">\n'
+    + '<section class="panel">\n'
+    + '<h2 class="panel-title">Risk Distribution Over Time</h2>\n'
+    + '<div style="margin-bottom:8px;">' + legendHtml + '</div>\n'
+    + areaChart
+    + '\n</section>\n'
+    + '<section class="panel">\n'
+    + '<h2 class="panel-title">Current Distribution</h2>\n'
+    + '<div style="display:flex;align-items:center;justify-content:center;gap:20px;flex-wrap:wrap;padding:10px 0;">\n'
+    + donutSvg
+    + '<div style="display:grid;gap:6px;">\n'
+    + levels.slice().reverse().map(l =>
+      '<div style="display:flex;align-items:center;gap:8px;">'
+      + '<span style="width:12px;height:12px;border-radius:3px;background:' + l.color + ';display:inline-block;"></span>'
+      + '<span style="font-size:13px;color:#32495a;width:60px;">' + l.label + '</span>'
+      + '<span style="font-size:14px;font-weight:600;color:' + l.color + ';">' + latest.distribution[l.key] + '</span>'
+      + '</div>').join('\n')
+    + '\n</div>\n</div>\n'
+    + '</section>\n'
+    + '</div>\n'
+
+    // Delta bars + Sparklines
+    + '<div class="split">\n'
+    + '<section class="panel">\n'
+    + '<h2 class="panel-title">Change Since Last Scan</h2>\n'
+    + (trend.hasBaseline
+      ? '<div style="display:grid;gap:4px;">' + deltaBars + '</div>'
+      : '<p style="color:#5c7386;font-size:13px;">Delta chart will appear after two or more scans.</p>')
+    + '\n</section>\n'
+    + '<section class="panel">\n'
+    + '<h2 class="panel-title">Per-Level Sparklines</h2>\n'
+    + '<div style="display:grid;gap:6px;padding:6px 0;">' + sparklines + '</div>\n'
+    + '</section>\n'
+    + '</div>\n'
+
+    // History Table
+    + '<section class="panel">\n'
+    + '<h2 class="panel-title">Snapshot History (Last 20)</h2>\n'
+    + '<div style="overflow-x:auto;">\n'
+    + '<table>\n'
+    + '<thead><tr><th>Scan Date</th><th>Critical</th><th>High</th><th>Medium</th><th>Low</th><th>Safe</th><th>Total</th></tr></thead>\n'
+    + '<tbody>' + historyRows + '</tbody>\n'
+    + '</table>\n'
+    + '</div>\n'
+    + '</section>\n'
+
+    + '</main>\n</body>\n</html>';
 }
 
 async function suppressFindingWithExpiration(item?: unknown): Promise<void> {
