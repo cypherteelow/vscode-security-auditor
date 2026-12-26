@@ -3,7 +3,7 @@
   "displayName": "BEYLIM VSC Scanner",
   "description": "Know what your VS Code extensions really do. BEYLIM scans the code every installed extension ships, checks dependencies against OSV, NIST NVD and CISA KEV, verifies publisher and provenance, and explains each risk score step by step. Allow/block policies and SARIF, HTML and JSON reports for teams.",
   "version": "0.4.0",
-  "publisher": "security-tools",
+  "publisher": "beylim",
   "icon": "media/beylim-scanner-icon.png",
   "galleryBanner": {
     "color": "#0B0F1A",

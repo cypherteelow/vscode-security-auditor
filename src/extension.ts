@@ -732,7 +732,7 @@ class SecurityAuditor {
     register('filterAttention', () => this.tree.setFilterMode('attention'));
     register('filterAll', () => this.tree.setFilterMode('all'));
 
-    register('openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:security-tools.vscode-security-auditor'));
+    register('openSettings', () => vscode.commands.executeCommand('workbench.action.openSettings', '@ext:beylim.vscode-security-auditor'));
     register('openDashboard', () => vscode.commands.executeCommand('securityDashboardView.focus'));
     register('openAbout', async () => {
       const choice = await vscode.window.showInformationMessage(

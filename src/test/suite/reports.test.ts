@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 
 suite('Report & View Commands (E2E)', () => {
-  const extensionId = 'security-tools.vscode-security-auditor';
+  const extensionId = 'beylim.vscode-security-auditor';
 
   suiteSetup(async function () {
     this.timeout(120_000);

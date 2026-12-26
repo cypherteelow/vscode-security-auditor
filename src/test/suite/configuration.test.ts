@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 
 suite('Configuration & Settings (E2E)', () => {
-  const extensionId = 'security-tools.vscode-security-auditor';
+  const extensionId = 'beylim.vscode-security-auditor';
 
   suiteSetup(async () => {
     const ext = vscode.extensions.getExtension(extensionId)!;

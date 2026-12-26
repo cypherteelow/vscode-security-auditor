@@ -2,7 +2,7 @@ import * as assert from 'assert';
 import * as vscode from 'vscode';
 
 suite('Extension Activation', () => {
-  const extensionId = 'security-tools.vscode-security-auditor';
+  const extensionId = 'beylim.vscode-security-auditor';
 
   test('Extension is present in installed extensions', () => {
     const ext = vscode.extensions.getExtension(extensionId);
