@@ -219,9 +219,13 @@ export class PolicyManagerService {
       this.config.blockList = blockList;
 
       if (showNotification) {
-        vscode.window.showInformationMessage(
-          `Extension ${extensionId} has been blocked. Please disable it manually.`
+        const choice = await vscode.window.showInformationMessage(
+          `${extensionId} added to the blocklist. VS Code does not let extensions disable each other, so disable it from the Extensions view.`,
+          'Open in Extensions view'
         );
+        if (choice) {
+          await vscode.commands.executeCommand('workbench.extensions.search', `@id:${extensionId}`);
+        }
       }
     }
   }
@@ -284,9 +288,17 @@ export class PolicyManagerService {
    * Set enforcement mode
    */
   public async setEnforcementMode(mode: 'monitor' | 'warn' | 'block'): Promise<void> {
-    const config = vscode.workspace.getConfiguration('securityAuditor');
     this.config.enforcementMode = mode;
-    // Store in configuration if needed
+  }
+
+  public getAllowList(): string[] {
+    this.refreshConfiguration();
+    return [...this.config.allowList];
+  }
+
+  public getBlockList(): string[] {
+    this.refreshConfiguration();
+    return [...this.config.blockList];
   }
 
   /**

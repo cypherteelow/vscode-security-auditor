@@ -1,28 +1,46 @@
 import * as vscode from 'vscode';
 import * as fs from 'fs';
 import * as path from 'path';
-import { ExtensionInfo } from '../types';
+import { BundleStats, ExtensionInfo, ExtensionProvenance } from '../types';
 import { logInfo, logError } from '../utils/logger';
 
+interface ExtensionsJsonEntry {
+  identifier?: { id?: string };
+  version?: string;
+  relativeLocation?: string;
+  location?: { path?: string };
+  metadata?: {
+    source?: string;
+    installedTimestamp?: number;
+    isPreReleaseVersion?: boolean;
+    preRelease?: boolean;
+    publisherDisplayName?: string;
+    isBuiltin?: boolean;
+    pinned?: boolean;
+  };
+}
+
+const NATIVE_EXTENSIONS = new Set(['.node']);
+const EXECUTABLE_EXTENSIONS = new Set(['.exe', '.dll', '.so', '.dylib', '.msi', '.scr', '.com']);
+const SCRIPT_EXTENSIONS = new Set(['.ps1', '.psm1', '.sh', '.bash', '.zsh', '.bat', '.cmd', '.vbs', '.wsf', '.jar']);
+const SKIP_DIRS = new Set(['node_modules', '.git', '.vscode-test', 'coverage']);
+
 /**
- * Service for discovering and enumerating installed VSCode extensions
+ * Discovers installed extensions and enriches them with provenance (Marketplace vs sideloaded),
+ * install time, entry point and bundle statistics.
  */
 export class ExtensionDiscoveryService {
   private discoveredExtensions: Map<string, ExtensionInfo> = new Map();
+  private extensionsJsonCache: { dir: string; loadedAt: number; entries: Map<string, ExtensionsJsonEntry> } | undefined;
 
-  /**
-   * Discover all installed extensions in the workspace
-   */
   public async discoverExtensions(): Promise<ExtensionInfo[]> {
     logInfo('Starting extension discovery...');
     this.discoveredExtensions.clear();
 
-    const extensions = vscode.extensions.all;
     const extensionInfos: ExtensionInfo[] = [];
-
-    for (const ext of extensions) {
+    for (const ext of vscode.extensions.all) {
       try {
-        const info = await this.extractExtensionInfo(ext);
+        const info = this.extractExtensionInfo(ext);
         this.discoveredExtensions.set(info.id, info);
         extensionInfos.push(info);
       } catch (error) {
@@ -34,200 +52,200 @@ export class ExtensionDiscoveryService {
     return extensionInfos;
   }
 
-  /**
-   * Get information about a specific extension
-   */
   public async getExtensionInfo(extensionId: string): Promise<ExtensionInfo | undefined> {
     const ext = vscode.extensions.getExtension(extensionId);
     if (!ext) {
       return undefined;
     }
-
     return this.extractExtensionInfo(ext);
   }
 
-  /**
-   * Extract detailed information from an extension
-   */
-  private async extractExtensionInfo(extension: vscode.Extension<any>): Promise<ExtensionInfo> {
-    const packageJSON = extension.packageJSON;
+  public getAllExtensions(): ExtensionInfo[] {
+    return Array.from(this.discoveredExtensions.values());
+  }
+
+  public clearCache(): void {
+    this.discoveredExtensions.clear();
+    this.extensionsJsonCache = undefined;
+  }
+
+  private extractExtensionInfo(extension: vscode.Extension<unknown>): ExtensionInfo {
+    const packageJSON = (extension.packageJSON || {}) as ExtensionInfo['packageJSON'];
     const extensionPath = extension.extensionPath;
+    const isBuiltin = extension.id.startsWith('vscode.') || this.isBuiltinPath(extensionPath);
+    const metadata = this.lookupExtensionsJson(extensionPath, extension.id);
+    const legacyMetadata = (packageJSON as { __metadata?: Record<string, unknown> }).__metadata || {};
+
+    let provenance: ExtensionProvenance = 'unknown';
+    if (isBuiltin) {
+      provenance = 'builtin';
+    } else if (metadata?.metadata?.source === 'gallery') {
+      provenance = 'gallery';
+    } else if (metadata?.metadata?.source === 'vsix') {
+      provenance = 'vsix';
+    } else if (typeof legacyMetadata.id === 'string' || typeof legacyMetadata.publisherId === 'string') {
+      provenance = 'gallery';
+    } else if (metadata) {
+      provenance = 'vsix';
+    }
+
+    const installedAt = typeof metadata?.metadata?.installedTimestamp === 'number'
+      ? metadata.metadata.installedTimestamp
+      : typeof legacyMetadata.installedTimestamp === 'number'
+        ? (legacyMetadata.installedTimestamp as number)
+        : this.getDirectoryTimestamp(extensionPath);
 
     const info: ExtensionInfo = {
       id: extension.id,
-      displayName: packageJSON.displayName || packageJSON.name,
-      version: packageJSON.version,
-      publisher: packageJSON.publisher,
-      description: packageJSON.description || '',
+      displayName: String(packageJSON.displayName || packageJSON.name || extension.id),
+      version: String(packageJSON.version || '0.0.0'),
+      publisher: String(packageJSON.publisher || extension.id.split('.')[0] || ''),
+      publisherDisplayName: metadata?.metadata?.publisherDisplayName || (legacyMetadata.publisherDisplayName as string | undefined),
+      description: String(packageJSON.description || ''),
       installPath: extensionPath,
-      isBuiltin: extension.id.startsWith('vscode.'),
-      packageJSON: packageJSON
+      isBuiltin,
+      packageJSON,
+      provenance,
+      installedAt,
+      isPreRelease: Boolean(metadata?.metadata?.isPreReleaseVersion || metadata?.metadata?.preRelease || legacyMetadata.isPreReleaseVersion),
+      mainEntry: this.resolveMainEntry(extensionPath, packageJSON)
     };
 
     return info;
   }
 
-  /**
-   * Get extensions by risk level
-   */
-  public getExtensionsByRisk(riskLevel: string): ExtensionInfo[] {
-    return Array.from(this.discoveredExtensions.values())
-      .filter(ext => ext.riskLevel === riskLevel);
+  private isBuiltinPath(extensionPath: string): boolean {
+    const normalized = extensionPath.replace(/\\/g, '/').toLowerCase();
+    return /\/resources\/app\/extensions\//.test(normalized) || normalized.includes(vscode.env.appRoot.replace(/\\/g, '/').toLowerCase() + '/extensions/');
+  }
+
+  private resolveMainEntry(extensionPath: string, packageJSON: ExtensionInfo['packageJSON']): string | undefined {
+    const main = typeof packageJSON.main === 'string' ? packageJSON.main : typeof packageJSON.browser === 'string' ? packageJSON.browser : undefined;
+    if (!main) {
+      return undefined;
+    }
+    const candidates = [main, `${main}.js`, path.join(main, 'index.js')];
+    for (const candidate of candidates) {
+      const full = path.resolve(extensionPath, candidate);
+      try {
+        if (fs.statSync(full).isFile()) {
+          return path.relative(extensionPath, full);
+        }
+      } catch {
+        // try next candidate
+      }
+    }
+    return main;
+  }
+
+  private lookupExtensionsJson(extensionPath: string, extensionId: string): ExtensionsJsonEntry | undefined {
+    const dir = path.dirname(extensionPath);
+    const file = path.join(dir, 'extensions.json');
+
+    if (!this.extensionsJsonCache || this.extensionsJsonCache.dir !== dir || Date.now() - this.extensionsJsonCache.loadedAt > 60000) {
+      const entries = new Map<string, ExtensionsJsonEntry>();
+      try {
+        if (fs.existsSync(file)) {
+          const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+          if (Array.isArray(raw)) {
+            for (const entry of raw as ExtensionsJsonEntry[]) {
+              const id = entry?.identifier?.id;
+              if (typeof id === 'string') {
+                const relative = entry.relativeLocation || '';
+                entries.set(`${id.toLowerCase()}|${relative.toLowerCase()}`, entry);
+                if (!entries.has(id.toLowerCase())) {
+                  entries.set(id.toLowerCase(), entry);
+                }
+              }
+            }
+          }
+        }
+      } catch (error) {
+        logError(`Failed to read ${file}`, error);
+      }
+      this.extensionsJsonCache = { dir, loadedAt: Date.now(), entries };
+    }
+
+    const relative = path.basename(extensionPath).toLowerCase();
+    return this.extensionsJsonCache.entries.get(`${extensionId.toLowerCase()}|${relative}`)
+      || this.extensionsJsonCache.entries.get(extensionId.toLowerCase());
+  }
+
+  private getDirectoryTimestamp(dir: string): number | undefined {
+    try {
+      const stats = fs.statSync(dir);
+      return Math.floor(stats.birthtimeMs || stats.mtimeMs);
+    } catch {
+      return undefined;
+    }
   }
 
   /**
-   * Get all discovered extensions
+   * Walks the install directory (excluding node_modules) and records file counts, size, native
+   * binaries, executables and scripts. Used by the scanner for capability findings.
    */
-  public getAllExtensions(): ExtensionInfo[] {
-    return Array.from(this.discoveredExtensions.values());
-  }
-
-  /**
-   * Check if extension has specific capabilities
-   */
-  public async analyzeExtensionCapabilities(extensionInfo: ExtensionInfo): Promise<string[]> {
-    const capabilities: string[] = [];
-    const packageJSON = extensionInfo.packageJSON;
-
-    // Check for various capabilities based on package.json
-    if (packageJSON.contributes) {
-      if (packageJSON.contributes.commands) {
-        capabilities.push('commands');
-      }
-      if (packageJSON.contributes.configuration) {
-        capabilities.push('configuration');
-      }
-      if (packageJSON.contributes.views) {
-        capabilities.push('custom-views');
-      }
-      if (packageJSON.contributes.debuggers) {
-        capabilities.push('debugger');
-      }
-      if (packageJSON.contributes.terminal) {
-        capabilities.push('terminal');
-      }
-    }
-
-    // Check activation events
-    if (packageJSON.activationEvents) {
-      if (packageJSON.activationEvents.includes('*')) {
-        capabilities.push('always-active');
-      }
-      if (packageJSON.activationEvents.some((e: string) => e.startsWith('onFileSystem'))) {
-        capabilities.push('filesystem-access');
-      }
-      if (packageJSON.activationEvents.includes('onStartupFinished')) {
-        capabilities.push('startup-activation');
-      }
-    }
-
-    // Check for network capabilities
-    const dependencies = { ...packageJSON.dependencies, ...packageJSON.devDependencies };
-    if (dependencies) {
-      const networkPackages = ['axios', 'node-fetch', 'request', 'got', 'superagent'];
-      if (networkPackages.some(pkg => pkg in dependencies)) {
-        capabilities.push('network-access');
-      }
-    }
-
-    return capabilities;
-  }
-
-  /**
-   * Get extension metadata including size, file count, etc.
-   */
-  public async getExtensionMetadata(extensionInfo: ExtensionInfo): Promise<any> {
-    const metadata: any = {
-      installPath: extensionInfo.installPath,
-      fileCount: 0,
-      totalSize: 0,
-      jsFiles: 0,
-      tsFiles: 0,
-      nodeModules: false
+  public collectBundleStats(extensionInfo: ExtensionInfo, maxFiles: number = 20000): BundleStats {
+    const stats: BundleStats = {
+      totalFiles: 0,
+      scannedFiles: 0,
+      skippedFiles: 0,
+      totalBytes: 0,
+      nativeBinaries: [],
+      executables: [],
+      scripts: [],
+      bundlerDetected: false,
+      hasNodeModules: false
     };
 
-    try {
-      const files = await this.walkDirectory(extensionInfo.installPath);
-      metadata.fileCount = files.length;
-      metadata.jsFiles = files.filter(f => f.endsWith('.js')).length;
-      metadata.tsFiles = files.filter(f => f.endsWith('.ts')).length;
-      metadata.nodeModules = fs.existsSync(path.join(extensionInfo.installPath, 'node_modules'));
+    const root = extensionInfo.installPath;
+    const queue: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }];
 
-      // Calculate total size
-      for (const file of files) {
-        try {
-          const stats = fs.statSync(file);
-          metadata.totalSize += stats.size;
-        } catch (err) {
-          // Ignore files we can't stat
-        }
-      }
-    } catch (error) {
-      logError(`Failed to get metadata for ${extensionInfo.id}`, error);
-    }
-
-    return metadata;
-  }
-
-  /**
-   * Walk directory recursively to get all files
-   */
-  private async walkDirectory(dir: string, maxDepth: number = 10, currentDepth: number = 0): Promise<string[]> {
-    if (currentDepth > maxDepth) {
-      return [];
-    }
-
-    const files: string[] = [];
-    
-    try {
-      if (!fs.existsSync(dir)) {
-        return files;
+    while (queue.length > 0 && stats.totalFiles < maxFiles) {
+      const current = queue.shift();
+      if (!current) { break; }
+      let entries: fs.Dirent[];
+      try {
+        entries = fs.readdirSync(current.dir, { withFileTypes: true });
+      } catch {
+        continue;
       }
 
-      const entries = fs.readdirSync(dir, { withFileTypes: true });
-      
       for (const entry of entries) {
-        const fullPath = path.join(dir, entry.name);
-        
-        // Skip node_modules and other large directories for performance
-        if (entry.isDirectory() && ['node_modules', '.git', 'out', 'dist'].includes(entry.name)) {
+        const full = path.join(current.dir, entry.name);
+        if (entry.isDirectory()) {
+          if (entry.name === 'node_modules') {
+            stats.hasNodeModules = true;
+            continue;
+          }
+          if (SKIP_DIRS.has(entry.name) || current.depth >= 12) {
+            continue;
+          }
+          queue.push({ dir: full, depth: current.depth + 1 });
+          continue;
+        }
+        if (!entry.isFile()) {
           continue;
         }
 
-        if (entry.isFile()) {
-          files.push(fullPath);
-        } else if (entry.isDirectory()) {
-          const subFiles = await this.walkDirectory(fullPath, maxDepth, currentDepth + 1);
-          files.push(...subFiles);
+        stats.totalFiles += 1;
+        try {
+          stats.totalBytes += fs.statSync(full).size;
+        } catch {
+          // ignore unreadable file
+        }
+
+        const ext = path.extname(entry.name).toLowerCase();
+        const relative = path.relative(root, full).replace(/\\/g, '/');
+        if (NATIVE_EXTENSIONS.has(ext)) {
+          stats.nativeBinaries.push(relative);
+        } else if (EXECUTABLE_EXTENSIONS.has(ext)) {
+          stats.executables.push(relative);
+        } else if (SCRIPT_EXTENSIONS.has(ext)) {
+          stats.scripts.push(relative);
         }
       }
-    } catch (error) {
-      logError(`Error walking directory ${dir}`, error);
     }
 
-    return files;
-  }
-
-  /**
-   * Get extension installation history
-   */
-  public getInstallationInfo(extensionInfo: ExtensionInfo): any {
-    try {
-      const stats = fs.statSync(extensionInfo.installPath);
-      return {
-        installedDate: stats.birthtime,
-        modifiedDate: stats.mtime,
-        isBuiltin: extensionInfo.isBuiltin
-      };
-    } catch (error) {
-      return null;
-    }
-  }
-
-  /**
-   * Clear discovered extensions cache
-   */
-  public clearCache(): void {
-    this.discoveredExtensions.clear();
+    return stats;
   }
 }

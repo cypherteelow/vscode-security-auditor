@@ -24,4 +24,14 @@ INSTALL.md
 package-lock.json
 .github/**
 
-!node_modules/semver/**
+out/**
+esbuild.js
+dist/**/*.map
+media/Beylim SVG logo.png
+media/Beylim VSC Logo.png
+media/beylim-logo.png
+media/create-icon.ps1
+media/security-icon.png
+media/security-icon.svg
+media/Beylim_Security_Audit.svg
+media/beylim-scanner-banner.png

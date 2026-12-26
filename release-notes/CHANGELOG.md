@@ -6,6 +6,57 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 - Reserved for upcoming changes.
 
+## [0.4.0] - 2026-12-25
+
+### Changed — scoring
+
+- **Risk Model v2.** Scores are now driven by the single most serious finding (the "top driver"); additional findings add diminishing amounts capped at +50% of the top driver, so a long tail of LOW findings can no longer push an extension into HIGH. Capability combinations (network + secrets, network + exec, obfuscation + network/exec, exfiltration channel + secrets, persistence + exec) multiply the result, bounded at ×1.35.
+- **Trust never discounts verified evidence.** Publisher trust (×0.75, configurable) and Marketplace-verified-publisher discounts (×0.85) are skipped whenever a HIGH+ CVE, a CISA KEV entry or a malicious-code indicator is present. Floors guarantee KEV → 90, malicious package → 90, malicious indicator → 85, installed CRITICAL advisory → 80.
+- Reputation-only findings are capped at 39 (LOW); positive reputation never adds risk.
+- Findings are aggregated per rule per extension with occurrence counts and up to five code locations instead of one finding per file, removing the volume bias of the old additive model.
+- Default `findingTypeWeights` are now CVE 1.0, behavioral 1.0, vulnerability 0.85, capability 0.6, reputation 0.6 (range 0–1.5).
+
+### Changed — detection
+
+- Rules rewritten and recalibrated: `process.env` no longer triggers the `.env` rule, express-style `.get()/.post()` is no longer "network activity", VS Code `secrets.get` is informational, routine `child_process` use is LOW. CRITICAL is reserved for malicious-only patterns (crypto-miners, reverse shells, AV tampering, browser-credential and wallet theft, decode-then-execute). Calibrated against real installed extensions: `curl | sh` / `irm | iex` is HIGH (MEDIUM when every target is an official installer endpoint such as astral.sh or rustup.rs), PowerShell `-NoProfile` alone is not evasion, `.pypirc`/`.npmrc`/`known_hosts` references are a LOW config-file rule (`FILE_008`) separate from private-key and cloud-credential access (`FILE_001`), and only `JSON.stringify(process.env)` counts as an environment dump.
+- New rule families: persistence (autostart, shell profiles), exfiltration channels (paste sites, chat webhooks, Tor), PowerShell evasion flags, keyloggers, screen capture, AMSI/ETW bypass.
+- The scanner now includes `out/` and `dist/` (where the shipped code lives), detects bundler output to skip minification-only rules, prioritises the entry point and applies size caps.
+- **Packaging**: the extension host entry point is now bundled with esbuild into `dist/extension.js`, so the VSIX is self-contained (9 files, ~170 KB) and no longer depends on `node_modules` being shipped. 0.4.0 pre-release builds failed to activate with `Cannot find module 'semver'`; this is the fix.
+- **Scan results live on disk**: results are persisted to `scan-results.v2.json` under the extension's global storage folder instead of VS Code's state database. The 0.3.x entry (over 10 MB, which VS Code warned about) is migrated once and removed.
+- **Non-blocking scanning**: file reads and directory walks are asynchronous and the scanner yields to the event loop between files, so a scan no longer freezes the extension host or other extensions.
+- **Activation never waits**: the startup scan is scheduled before any awaited work, Secret Storage reads are bounded to 4 s, and the output channel logs activation, scheduling, scan start and scan completion.
+- Built-in VS Code extensions no longer trigger GitHub repository lookups (they all point at microsoft/vscode and only consumed the API quota).
+- New logo: the Beylim mark inside a scanner viewfinder with a scan beam; monochrome activity-bar icon that follows the theme; README banner.
+- Trusted publishers are matched on the exact publisher id; look-alike publishers such as `microsoft-tools` no longer inherit trust. Impersonation of well-known extensions is detected (`IMP_001`).
+- Dependency checks use installed `node_modules` versions first and declared ranges (runtime dependencies only) at lower confidence. `devDependencies` are skipped unless `scanDevDependencies` is enabled.
+
+### Changed — data sources
+
+- OSV: `querybatch` results are followed by per-advisory detail lookups, so severity comes from the real CVSS vector, fixed versions are reported, and OpenSSF `MAL-` malicious-package records are recognised.
+- NVD 2.0: CVEs from OSV are corroborated for CVSS, CWE and CISA Known Exploited Vulnerabilities; optional API key stored in VS Code Secret Storage (`BEYLIM: Set NVD API Key`); request pacing respects NVD limits.
+- Marketplace: reads publisher domain verification, installs, ratings, latest version, release/updated dates and the source-repository link.
+- GitHub: tracks rate-limit headers; optional token via `BEYLIM: Set GitHub Token`.
+- All lookups go through a persistent TTL cache; only the five documented hosts can be contacted.
+
+### Changed — UI and reports
+
+- Sidebar redesigned: a theme-aware **Overview** webview (posture ring, needs-attention list, data-source status, past reports, export shortcuts) and an **Extensions** tree with ThemeIcons, grouping by risk/publisher/trust/install source, an attention filter, finding children and clickable code locations. The Quick Actions view was removed in favour of view-title actions and a status-bar item.
+- Extension detail panel rebuilt with a score waterfall, trust/provenance, Marketplace and repository cards and an action toolbar (rescan, allow/block, suppress, export, open Marketplace/repo/folder).
+- Reports rebuilt from one model: HTML (standalone, printable), Markdown, JSON schema v2, **SARIF 2.1.0**, **CSV**, executive one-pager and per-extension breakdown. Every report carries the CVE register with OSV/GHSA/NVD links, capability/behavioral/reputation registers, AI usage, update gaps, trend, policy posture, data-source status and the scoring methodology.
+- Post-scan alerts collapsed to a single notification; startup scan runs 5 s after activation; the first-run welcome popup was removed.
+- `enableRuntimeMonitoring` now defaults to false and is an activity log only (VS Code cannot attribute events to extensions); it no longer shows popups when you save a `.env` file.
+
+### Added
+
+- Commands: Rescan Extension, Cancel Scan, Group Results By, attention filter, Open on Marketplace, Open Source Repository, Reveal Install Folder, Copy Extension ID, Remove from Allowlist, Export SARIF, Export CSV, Set NVD API Key, Set GitHub Token, Clear Intelligence Cache.
+- Settings: `scanDevDependencies`, `maxFilesPerExtension`.
+- Provenance (Marketplace vs sideloaded VSIX vs built-in) and install date read from VS Code's `extensions.json`.
+
+### Removed
+
+- Quick Actions tree view (`commandPaletteView`).
+- The 0.3 additive scoring model and its `weightedFindingScore` / `characteristicsMultiplier` / `categoryBonus` breakdown fields (JSON exports now carry the v2 breakdown).
+
 ## [0.3.6] - 2026-03-13
 
 ### Fixed

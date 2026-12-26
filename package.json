@@ -1,124 +1,257 @@
 {
   "name": "vscode-security-auditor",
   "displayName": "BEYLIM VSC Scanner",
-  "description": "Security scanner for VS Code extensions — built for individual developers and teams. Detects CVEs (NVD + OSV), suspicious code patterns, over-privileged permissions, and behavioral anomalies. Includes explainable risk scoring, allow/block governance, and exportable reports.",
-  "version": "0.3.6",
+  "description": "Know what your VS Code extensions really do. BEYLIM scans the code every installed extension ships, checks dependencies against OSV, NIST NVD and CISA KEV, verifies publisher and provenance, and explains each risk score step by step. Allow/block policies and SARIF, HTML and JSON reports for teams.",
+  "version": "0.4.0",
   "publisher": "security-tools",
-  "icon": "media/Beylim SVG logo.png",
+  "icon": "media/beylim-scanner-icon.png",
+  "galleryBanner": {
+    "color": "#0B0F1A",
+    "theme": "dark"
+  },
   "repository": {
     "type": "git",
     "url": "https://github.com/cypherteelow/vscode-security-auditor.git"
   },
   "homepage": "https://beylim.ca/",
+  "license": "SEE LICENSE IN LICENSE",
   "engines": {
     "vscode": "^1.85.0"
   },
   "categories": [
-    "Other",
-    "Linters"
+    "Linters",
+    "Testing",
+    "Other"
   ],
   "keywords": [
     "security",
+    "supply chain",
+    "extension audit",
     "extension scanner",
     "cve",
     "nvd",
     "osv",
+    "kev",
     "malware detection",
     "security audit",
     "governance",
     "risk scoring",
+    "sarif",
     "allow block list"
   ],
   "activationEvents": [
     "onStartupFinished"
   ],
-  "main": "./out/extension.js",
+  "main": "./dist/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true,
+      "description": "Scans installed extensions only; it does not execute workspace code."
+    },
+    "virtualWorkspaces": true
+  },
   "contributes": {
     "commands": [
       {
         "command": "vscode-security-auditor.scanAllExtensions",
-        "title": "BEYLIM VSC Scanner: Scan All Extensions"
+        "title": "Scan All Extensions",
+        "category": "BEYLIM",
+        "icon": "$(play)"
+      },
+      {
+        "command": "vscode-security-auditor.cancelScan",
+        "title": "Cancel Scan",
+        "category": "BEYLIM",
+        "icon": "$(debug-stop)"
       },
       {
         "command": "vscode-security-auditor.scanExtension",
-        "title": "BEYLIM VSC Scanner: Scan Specific Extension"
+        "title": "Scan Specific Extension…",
+        "category": "BEYLIM"
       },
       {
-        "command": "vscode-security-auditor.showReport",
-        "title": "BEYLIM VSC Scanner: Show Security Report"
-      },
-      {
-        "command": "vscode-security-auditor.showExecutiveView",
-        "title": "BEYLIM VSC Scanner: Show Executive View (HTML)"
-      },
-      {
-        "command": "vscode-security-auditor.showExtensionReport",
-        "title": "BEYLIM VSC Scanner: Show Extension Breakdown (HTML)"
-      },
-      {
-        "command": "vscode-security-auditor.exportReport",
-        "title": "BEYLIM VSC Scanner: Export Report"
-      },
-      {
-        "command": "vscode-security-auditor.exportExecutiveView",
-        "title": "BEYLIM VSC Scanner: Export Executive View"
-      },
-      {
-        "command": "vscode-security-auditor.exportExtensionReport",
-        "title": "BEYLIM VSC Scanner: Export Extension Breakdown (HTML)"
-      },
-      {
-        "command": "vscode-security-auditor.downloadExtensionDetails",
-        "title": "BEYLIM VSC Scanner: Download Technical Detail Report (HTML)"
+        "command": "vscode-security-auditor.rescanExtension",
+        "title": "Rescan Extension",
+        "category": "BEYLIM",
+        "icon": "$(sync)"
       },
       {
         "command": "vscode-security-auditor.refreshExtensions",
-        "title": "BEYLIM VSC Scanner: Refresh Extension List"
+        "title": "Refresh Extension List",
+        "category": "BEYLIM",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "vscode-security-auditor.showReport",
+        "title": "Show Security Report",
+        "category": "BEYLIM",
+        "icon": "$(report)"
+      },
+      {
+        "command": "vscode-security-auditor.showExecutiveView",
+        "title": "Show Executive Summary",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.showExtensionReport",
+        "title": "Show Extension Breakdown",
+        "category": "BEYLIM"
       },
       {
         "command": "vscode-security-auditor.viewExtensionDetails",
-        "title": "BEYLIM VSC Scanner: View Extension Details (HTML)"
+        "title": "View Extension Details",
+        "category": "BEYLIM",
+        "icon": "$(open-preview)"
+      },
+      {
+        "command": "vscode-security-auditor.exportReport",
+        "title": "Export Report…",
+        "category": "BEYLIM",
+        "icon": "$(export)"
+      },
+      {
+        "command": "vscode-security-auditor.exportSarif",
+        "title": "Export SARIF",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.exportCsv",
+        "title": "Export CSV",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.exportExecutiveView",
+        "title": "Export Executive Summary…",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.exportExtensionReport",
+        "title": "Export Extension Breakdown…",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.downloadExtensionDetails",
+        "title": "Download Extension Report (HTML)",
+        "category": "BEYLIM"
       },
       {
         "command": "vscode-security-auditor.blockExtension",
-        "title": "BEYLIM VSC Scanner: Block Extension"
-      },
-      {
-        "command": "vscode-security-auditor.allowExtension",
-        "title": "BEYLIM VSC Scanner: Allow Extension"
+        "title": "Block Extension",
+        "category": "BEYLIM",
+        "icon": "$(circle-slash)"
       },
       {
         "command": "vscode-security-auditor.unblockExtension",
-        "title": "BEYLIM VSC Scanner: Unblock Extension"
+        "title": "Unblock Extension",
+        "category": "BEYLIM"
       },
       {
-        "command": "vscode-security-auditor.openSettings",
-        "title": "BEYLIM VSC Scanner: Open Settings"
+        "command": "vscode-security-auditor.allowExtension",
+        "title": "Allow Extension",
+        "category": "BEYLIM",
+        "icon": "$(check)"
       },
       {
-        "command": "vscode-security-auditor.openDashboard",
-        "title": "BEYLIM VSC Scanner: Open Dashboard"
-      },
-      {
-        "command": "vscode-security-auditor.openAbout",
-        "title": "BEYLIM VSC Scanner: About BEYLIM"
-      },
-
-      {
-        "command": "vscode-security-auditor.explainScanModel",
-        "title": "BEYLIM VSC Scanner: How Scanning Works"
-      },
-      {
-        "command": "vscode-security-auditor.verifySettings",
-        "title": "BEYLIM VSC Scanner: Verify Settings Effectiveness"
-      },
-      {
-        "command": "vscode-security-auditor.showTrendView",
-        "title": "BEYLIM VSC Scanner: Show Risk Trend View"
+        "command": "vscode-security-auditor.removeFromAllowList",
+        "title": "Remove from Allowlist",
+        "category": "BEYLIM"
       },
       {
         "command": "vscode-security-auditor.suppressFinding",
-        "title": "BEYLIM VSC Scanner: Suppress Finding (Timed)"
+        "title": "Suppress Finding (Timed)…",
+        "category": "BEYLIM",
+        "icon": "$(eye-closed)"
+      },
+      {
+        "command": "vscode-security-auditor.openMarketplacePage",
+        "title": "Open on Marketplace",
+        "category": "BEYLIM",
+        "icon": "$(link-external)"
+      },
+      {
+        "command": "vscode-security-auditor.openRepository",
+        "title": "Open Source Repository",
+        "category": "BEYLIM",
+        "icon": "$(github)"
+      },
+      {
+        "command": "vscode-security-auditor.openExtensionFolder",
+        "title": "Reveal Install Folder",
+        "category": "BEYLIM",
+        "icon": "$(folder-opened)"
+      },
+      {
+        "command": "vscode-security-auditor.copyExtensionId",
+        "title": "Copy Extension ID",
+        "category": "BEYLIM",
+        "icon": "$(copy)"
+      },
+      {
+        "command": "vscode-security-auditor.groupBy",
+        "title": "Group Results By…",
+        "category": "BEYLIM",
+        "icon": "$(list-tree)"
+      },
+      {
+        "command": "vscode-security-auditor.filterAttention",
+        "title": "Show Only Extensions Needing Attention",
+        "category": "BEYLIM",
+        "icon": "$(filter)"
+      },
+      {
+        "command": "vscode-security-auditor.filterAll",
+        "title": "Show All Extensions",
+        "category": "BEYLIM",
+        "icon": "$(filter-filled)"
+      },
+      {
+        "command": "vscode-security-auditor.openSettings",
+        "title": "Open Settings",
+        "category": "BEYLIM",
+        "icon": "$(gear)"
+      },
+      {
+        "command": "vscode-security-auditor.openDashboard",
+        "title": "Open Dashboard",
+        "category": "BEYLIM",
+        "icon": "$(dashboard)"
+      },
+      {
+        "command": "vscode-security-auditor.openAbout",
+        "title": "About BEYLIM",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.explainScanModel",
+        "title": "How Scanning Works",
+        "category": "BEYLIM",
+        "icon": "$(book)"
+      },
+      {
+        "command": "vscode-security-auditor.verifySettings",
+        "title": "Verify Settings Effectiveness",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.showTrendView",
+        "title": "Show Risk Trend",
+        "category": "BEYLIM",
+        "icon": "$(graph-line)"
+      },
+      {
+        "command": "vscode-security-auditor.setNvdApiKey",
+        "title": "Set NVD API Key…",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.setGitHubToken",
+        "title": "Set GitHub Token…",
+        "category": "BEYLIM"
+      },
+      {
+        "command": "vscode-security-auditor.clearIntelCache",
+        "title": "Clear Intelligence Cache",
+        "category": "BEYLIM"
       }
     ],
     "viewsContainers": {
@@ -126,7 +259,7 @@
         {
           "id": "securityAuditorPanel",
           "title": "BEYLIM VSC Scanner",
-          "icon": "media/Beylim_Security_Audit.svg"
+          "icon": "media/beylim-scanner-view.svg"
         }
       ]
     },
@@ -134,69 +267,186 @@
       "securityAuditorPanel": [
         {
           "id": "securityDashboardView",
-          "name": "Dashboard",
-          "type": "webview"
+          "name": "Overview",
+          "type": "webview",
+          "icon": "media/beylim-scanner-view.svg",
+          "contextualTitle": "BEYLIM Overview"
         },
         {
           "id": "securityAuditorView",
-          "name": "Scan Results"
-        },
-        {
-          "id": "commandPaletteView",
-          "name": "Quick Actions"
+          "name": "Extensions",
+          "icon": "media/beylim-scanner-view.svg",
+          "contextualTitle": "BEYLIM Extensions"
         }
       ]
     },
     "viewsWelcome": [
       {
         "view": "securityAuditorView",
-        "contents": "No extensions scanned yet.\nUse Quick Actions above to start a scan."
-      },
-      {
-        "view": "commandPaletteView",
-        "contents": "Quick Actions for BEYLIM VSC Scanner.\n[Open Dashboard](command:vscode-security-auditor.openDashboard) · [Scan All Extensions](command:vscode-security-auditor.scanAllExtensions) · [About BEYLIM](command:vscode-security-auditor.openAbout)"
-      },
-      {
-        "view": "securityDashboardView",
-        "contents": "Loading Security Dashboard...\n[Open Dashboard](command:vscode-security-auditor.openDashboard)\n[Show Security Report](command:vscode-security-auditor.showReport)\n[Show Executive View (HTML)](command:vscode-security-auditor.showExecutiveView)\n[Show Extension Breakdown (HTML)](command:vscode-security-auditor.showExtensionReport)\n[Export Report (Choose Format)](command:vscode-security-auditor.exportReport)\n[Export Executive View](command:vscode-security-auditor.exportExecutiveView)\n[Export Extension Breakdown (HTML)](command:vscode-security-auditor.exportExtensionReport)"
+        "contents": "No extensions scanned yet.\n[Scan All Extensions](command:vscode-security-auditor.scanAllExtensions)\nResults appear here grouped by risk level, with findings and code locations underneath each extension.\n[How scoring works](command:vscode-security-auditor.explainScanModel)"
       }
     ],
     "menus": {
-      "view/item/context": [
+      "view/title": [
         {
-          "command": "vscode-security-auditor.viewExtensionDetails",
-          "when": "view == securityAuditorView && viewItem == extension",
+          "command": "vscode-security-auditor.scanAllExtensions",
+          "when": "view == securityAuditorView && !securityAuditor.scanning",
           "group": "navigation@1"
         },
         {
-          "command": "vscode-security-auditor.showExtensionReport",
-          "when": "view == securityAuditorView && viewItem == extension",
+          "command": "vscode-security-auditor.cancelScan",
+          "when": "view == securityAuditorView && securityAuditor.scanning",
+          "group": "navigation@1"
+        },
+        {
+          "command": "vscode-security-auditor.filterAttention",
+          "when": "view == securityAuditorView && securityAuditor.filterMode == all",
           "group": "navigation@2"
         },
         {
-          "command": "vscode-security-auditor.exportExtensionReport",
-          "when": "view == securityAuditorView && viewItem == extension",
+          "command": "vscode-security-auditor.filterAll",
+          "when": "view == securityAuditorView && securityAuditor.filterMode != all",
+          "group": "navigation@2"
+        },
+        {
+          "command": "vscode-security-auditor.groupBy",
+          "when": "view == securityAuditorView",
           "group": "navigation@3"
         },
         {
-          "command": "vscode-security-auditor.downloadExtensionDetails",
-          "when": "view == securityAuditorView && viewItem == extension",
+          "command": "vscode-security-auditor.showReport",
+          "when": "view == securityAuditorView",
           "group": "navigation@4"
         },
         {
-          "command": "vscode-security-auditor.suppressFinding",
+          "command": "vscode-security-auditor.refreshExtensions",
+          "when": "view == securityAuditorView",
+          "group": "1_actions@1"
+        },
+        {
+          "command": "vscode-security-auditor.exportReport",
+          "when": "view == securityAuditorView",
+          "group": "1_actions@2"
+        },
+        {
+          "command": "vscode-security-auditor.showTrendView",
+          "when": "view == securityAuditorView",
+          "group": "1_actions@3"
+        },
+        {
+          "command": "vscode-security-auditor.openSettings",
+          "when": "view == securityAuditorView",
+          "group": "2_settings@1"
+        },
+        {
+          "command": "vscode-security-auditor.explainScanModel",
+          "when": "view == securityAuditorView",
+          "group": "2_settings@2"
+        },
+        {
+          "command": "vscode-security-auditor.openSettings",
+          "when": "view == securityDashboardView",
+          "group": "navigation@1"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "vscode-security-auditor.viewExtensionDetails",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "inline@1"
+        },
+        {
+          "command": "vscode-security-auditor.rescanExtension",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "inline@2"
+        },
+        {
+          "command": "vscode-security-auditor.viewExtensionDetails",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "1_view@1"
+        },
+        {
+          "command": "vscode-security-auditor.showExtensionReport",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "1_view@2"
+        },
+        {
+          "command": "vscode-security-auditor.rescanExtension",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "1_view@3"
+        },
+        {
+          "command": "vscode-security-auditor.allowExtension",
           "when": "view == securityAuditorView && viewItem == extension",
-          "group": "navigation@5"
+          "group": "2_policy@1"
+        },
+        {
+          "command": "vscode-security-auditor.blockExtension",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "2_policy@2"
         },
         {
           "command": "vscode-security-auditor.unblockExtension",
-          "when": "view == securityAuditorView && viewItem == blockedExtensionInstalled",
-          "group": "navigation@1"
+          "when": "view == securityAuditorView && viewItem =~ /^blockedExtension/",
+          "group": "2_policy@1"
         },
         {
-          "command": "vscode-security-auditor.unblockExtension",
-          "when": "view == securityAuditorView && viewItem == blockedExtensionMissing",
-          "group": "navigation@1"
+          "command": "vscode-security-auditor.removeFromAllowList",
+          "when": "view == securityAuditorView && viewItem == extension",
+          "group": "2_policy@3"
+        },
+        {
+          "command": "vscode-security-auditor.suppressFinding",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|finding|findingCve)$/",
+          "group": "2_policy@4"
+        },
+        {
+          "command": "vscode-security-auditor.openMarketplacePage",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "3_links@1"
+        },
+        {
+          "command": "vscode-security-auditor.openRepository",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "3_links@2"
+        },
+        {
+          "command": "vscode-security-auditor.openExtensionFolder",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "3_links@3"
+        },
+        {
+          "command": "vscode-security-auditor.copyExtensionId",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtension)/",
+          "group": "3_links@4"
+        },
+        {
+          "command": "vscode-security-auditor.exportExtensionReport",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "4_export@1"
+        },
+        {
+          "command": "vscode-security-auditor.downloadExtensionDetails",
+          "when": "view == securityAuditorView && viewItem =~ /^(extension|blockedExtensionInstalled)$/",
+          "group": "4_export@2"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "vscode-security-auditor.cancelScan",
+          "when": "securityAuditor.scanning"
+        },
+        {
+          "command": "vscode-security-auditor.filterAttention",
+          "when": "false"
+        },
+        {
+          "command": "vscode-security-auditor.filterAll",
+          "when": "false"
+        },
+        {
+          "command": "vscode-security-auditor.copyExtensionId",
+          "when": "false"
         }
       ]
     },
@@ -207,12 +457,12 @@
           "securityAuditor.autoScanOnStartup": {
             "type": "boolean",
             "default": true,
-            "description": "Automatically scan extensions when VS Code starts"
+            "description": "Scan installed extensions a few seconds after VS Code starts."
           },
           "securityAuditor.scanInterval": {
             "type": "number",
             "default": 3600000,
-            "description": "Interval for automatic rescanning (in milliseconds)"
+            "description": "Interval for automatic rescans in milliseconds (0 disables). Only applies when auto-scan on startup is enabled."
           },
           "securityAuditor.riskThreshold": {
             "type": "string",
@@ -223,62 +473,73 @@
               "critical"
             ],
             "default": "medium",
-            "description": "Minimum risk level to trigger alerts"
+            "description": "Minimum risk level that counts toward the post-scan alert."
           },
           "securityAuditor.alertOnHighRisk": {
             "type": "boolean",
             "default": true,
-            "description": "Show notifications for high-risk extensions"
+            "description": "Show one notification after a scan when extensions at or above the risk threshold are found."
           },
           "securityAuditor.alertOnAllowlistedHighRisk": {
             "type": "boolean",
             "default": true,
-            "description": "Show an alert when an allowlisted extension becomes HIGH or CRITICAL risk"
+            "description": "Also alert when an allowlisted extension becomes HIGH or CRITICAL."
           },
           "securityAuditor.staleScanDays": {
             "type": "number",
             "default": 3,
-            "description": "Mark scan results as stale when older than this many days"
+            "description": "Mark scan results older than this many days as stale in the Extensions view."
           },
           "securityAuditor.scanCacheMaxAgeMinutes": {
             "type": "number",
             "default": 120,
-            "description": "Maximum cache age for incremental scan reuse. Set to 0 to disable scan cache reuse."
+            "description": "Reuse per-extension scan results for this many minutes when the extension has not changed. 0 disables reuse."
+          },
+          "securityAuditor.maxFilesPerExtension": {
+            "type": "number",
+            "default": 800,
+            "minimum": 50,
+            "description": "Maximum number of code files scanned per extension. The entry point and files under out/, dist/, lib/ and src/ are prioritised."
           }
         }
       },
       {
-        "title": "BEYLIM VSC Scanner - Monitoring",
+        "title": "BEYLIM VSC Scanner - Intelligence Sources",
         "properties": {
-          "securityAuditor.enableRuntimeMonitoring": {
-            "type": "boolean",
-            "default": true,
-            "description": "Enable runtime behavioral monitoring"
-          },
-          "securityAuditor.enableAIMonitoring": {
-            "type": "boolean",
-            "default": true,
-            "description": "Monitor AI-powered extensions for data transmission"
-          },
           "securityAuditor.enableLiveCveChecks": {
             "type": "boolean",
             "default": true,
-            "description": "Enable live dependency CVE checks using NVD (primary) and OSV (corroboration)."
+            "description": "Check dependency versions against OSV.dev (GitHub Security Advisories, CVEs and OpenSSF malicious-package records)."
           },
           "securityAuditor.enableNvdCrossCheck": {
             "type": "boolean",
             "default": true,
-            "description": "Validate discovered CVEs against NIST NVD and mark dual-source corroboration when both NVD and OSV agree."
+            "description": "Corroborate CVEs with NIST NVD 2.0 for CVSS scores, CWE and CISA Known Exploited Vulnerabilities status. Add an API key with 'BEYLIM: Set NVD API Key' to raise the rate limit."
           },
           "securityAuditor.enableOnlineReputation": {
             "type": "boolean",
             "default": true,
-            "description": "Query VS Code Marketplace for community trust signals"
+            "description": "Query the Visual Studio Marketplace for publisher verification, installs, ratings and latest version."
           },
           "securityAuditor.enableGitHubReputation": {
             "type": "boolean",
             "default": true,
-            "description": "Use GitHub repository activity as an additional community signal when available"
+            "description": "Query GitHub for repository activity (stars, last push, archived state). Add a token with 'BEYLIM: Set GitHub Token' to raise the rate limit."
+          },
+          "securityAuditor.enableAIMonitoring": {
+            "type": "boolean",
+            "default": true,
+            "description": "Detect integrations with AI providers (OpenAI, Anthropic, Google, local model servers) and report them as informational findings."
+          },
+          "securityAuditor.scanDevDependencies": {
+            "type": "boolean",
+            "default": false,
+            "description": "Also check devDependencies for advisories. They are not shipped to users, so this mostly adds noise."
+          },
+          "securityAuditor.enableRuntimeMonitoring": {
+            "type": "boolean",
+            "default": false,
+            "description": "Keep a local activity log of sensitive-file saves and terminal creation. VS Code cannot attribute these events to a specific extension, so this is context only and never raises alerts."
           }
         }
       },
@@ -288,7 +549,7 @@
           "securityAuditor.enableTrustedVendorScoring": {
             "type": "boolean",
             "default": true,
-            "description": "When enabled, extensions from trusted publishers (Microsoft, GitHub, Red Hat, etc.) receive a risk-score reduction. Disable to score all extensions equally regardless of publisher."
+            "description": "Apply a bounded discount to routine findings from trusted publishers (Microsoft, GitHub, Red Hat, …) and Marketplace-verified publishers with large install bases. Never applies to published CVEs, KEV entries or malicious indicators."
           },
           "securityAuditor.trustedVendorSensitivity": {
             "type": "string",
@@ -297,8 +558,13 @@
               "normal",
               "lenient"
             ],
+            "enumDescriptions": [
+              "×0.90 — minimal discount",
+              "×0.75 — default",
+              "×0.60 — larger discount"
+            ],
             "default": "normal",
-            "description": "How strongly trusted vendors reduce risk scoring (strict = less trust reduction, lenient = more trust reduction). Only applies when Enable Trusted Vendor Scoring is on."
+            "description": "How much trusted publishers reduce the score of routine findings."
           }
         }
       },
@@ -308,38 +574,48 @@
           "securityAuditor.findingTypeWeights": {
             "type": "object",
             "default": {
-              "cve": 1.6,
-              "vulnerability": 1.2,
-              "overPrivileged": 0.75,
-              "reputation": 0.5,
-              "behavioral": 1.3
+              "cve": 1,
+              "vulnerability": 0.85,
+              "overPrivileged": 0.6,
+              "reputation": 0.6,
+              "behavioral": 1
             },
-            "description": "Relative importance weights used in risk scoring per finding type (recommended balanced baseline defaults).",
+            "description": "Relative weight (0–1.5) applied to each finding type's impact in Risk Model v2.",
             "properties": {
               "cve": {
                 "type": "number",
-                "default": 1.6,
-                "description": "Weight for CVE findings. Higher values make CVEs contribute more to risk score."
+                "default": 1,
+                "minimum": 0,
+                "maximum": 1.5,
+                "description": "Published advisories affecting shipped dependencies."
               },
               "vulnerability": {
                 "type": "number",
-                "default": 1.2,
-                "description": "Weight for non-CVE vulnerability findings."
+                "default": 0.85,
+                "minimum": 0,
+                "maximum": 1.5,
+                "description": "Non-CVE weaknesses."
               },
               "overPrivileged": {
                 "type": "number",
-                "default": 0.75,
-                "description": "Weight for over-privileged findings."
+                "default": 0.6,
+                "minimum": 0,
+                "maximum": 1.5,
+                "description": "Capabilities and attack surface."
               },
               "reputation": {
                 "type": "number",
-                "default": 0.5,
-                "description": "Weight for reputation findings."
+                "default": 0.6,
+                "minimum": 0,
+                "maximum": 1.5,
+                "description": "Provenance and reputation signals."
               },
               "behavioral": {
                 "type": "number",
-                "default": 1.3,
-                "description": "Weight for behavioral findings."
+                "default": 1,
+                "minimum": 0,
+                "maximum": 1.5,
+                "description": "Code behaviour patterns."
               }
             }
           }
@@ -350,18 +626,24 @@
         "properties": {
           "securityAuditor.allowedExtensions": {
             "type": "array",
+            "items": {
+              "type": "string"
+            },
             "default": [],
-            "description": "Allowed extension IDs. You can manage this from the Allow Extension command or VS Code settings."
+            "description": "Allowlisted extension IDs (publisher.name). Allowlisted extensions are still scanned and shown with their score."
           },
           "securityAuditor.blockedExtensions": {
             "type": "array",
+            "items": {
+              "type": "string"
+            },
             "default": [],
-            "description": "Blocked extension IDs. You can manage this from the Block Extension command or VS Code settings."
+            "description": "Blocklisted extension IDs (publisher.name). Blocklist takes precedence over allowlist."
           },
           "securityAuditor.suppressedFindings": {
             "type": "object",
             "default": {},
-            "description": "Timed false-positive suppressions by extension ID. Format: { \"publisher.extension\": [{ \"findingId\": \"PKG_001\", \"createdAt\": \"ISO\", \"expiresAt\": \"ISO\", \"reason\": \"optional\" }] }"
+            "description": "Timed suppressions by extension ID: { \"publisher.extension\": [{ \"findingId\": \"EXEC_001\", \"createdAt\": \"ISO\", \"expiresAt\": \"ISO\", \"reason\": \"optional\" }] }. Expired entries are removed automatically."
           }
         }
       },
@@ -374,12 +656,12 @@
               "type": "string"
             },
             "default": [],
-            "description": "Additional folders to include in Dashboard > Past Reports. Absolute paths are recommended. Relative paths resolve from the first workspace folder."
+            "description": "Additional folders to list under Overview > Past Reports. Relative paths resolve from the first workspace folder."
           },
           "securityAuditor.reportArchiveFolder": {
             "type": "string",
             "default": "security-report-archive",
-            "description": "Target folder used by Dashboard > Past Reports > Archive. Absolute paths are supported. Relative paths resolve from the first workspace folder."
+            "description": "Folder used by Past Reports > Archive. Relative paths resolve from the first workspace folder."
           },
           "securityAuditor.reportDetailedFindingTypes": {
             "type": "array",
@@ -400,20 +682,22 @@
               "reputation",
               "behavioral"
             ],
-            "description": "Controls which finding types appear in detailed findings sections across reports. Summary totals remain unfiltered."
+            "description": "Finding types included in the detailed sections of reports. Summary totals are never filtered."
           }
         }
       }
     ]
   },
   "scripts": {
-    "vscode:prepublish": "npm run compile",
+    "vscode:prepublish": "npm run compile && npm run bundle",
+    "bundle": "node esbuild.js --production",
     "compile": "tsc -p ./",
     "watch": "tsc -watch -p ./",
     "pretest": "npm run compile",
     "test": "node --require ./test-setup.js --test \"out/tests/**/*.test.js\"",
     "test:e2e": "npm run compile && node out/test/runTest.js",
-    "lint": "eslint src --ext ts"
+    "lint": "eslint src --ext ts",
+    "package": "npx @vscode/vsce package --no-dependencies"
   },
   "devDependencies": {
     "@types/glob": "^8.1.0",
@@ -423,6 +707,7 @@
     "@typescript-eslint/eslint-plugin": "^6.15.0",
     "@typescript-eslint/parser": "^6.15.0",
     "@vscode/test-electron": "^2.5.2",
+    "esbuild": "^0.24.2",
     "eslint": "^8.56.0",
     "glob": "^10.3.10",
     "mocha": "^11.7.5",

@@ -4,10 +4,23 @@ export interface PackageJSON {
   version?: string;
   publisher?: string;
   description?: string;
+  main?: string;
+  browser?: string;
   activationEvents?: string[];
   scripts?: Record<string, string>;
   dependencies?: Record<string, string>;
   devDependencies?: Record<string, string>;
+  extensionDependencies?: string[];
+  extensionKind?: string[];
+  enabledApiProposals?: string[];
+  capabilities?: {
+    untrustedWorkspaces?: { supported?: boolean | 'limited'; description?: string };
+    virtualWorkspaces?: boolean | { supported?: boolean | 'limited' };
+    [key: string]: unknown;
+  };
+  repository?: string | { type?: string; url?: string; repo?: string };
+  homepage?: string;
+  bugs?: string | { url?: string };
   contributes?: {
     commands?: unknown[];
     configuration?: unknown;
@@ -19,15 +32,36 @@ export interface PackageJSON {
   [key: string]: unknown;
 }
 
+export type ExtensionProvenance = 'gallery' | 'vsix' | 'builtin' | 'unknown';
+
+export interface BundleStats {
+  totalFiles: number;
+  scannedFiles: number;
+  skippedFiles: number;
+  totalBytes: number;
+  nativeBinaries: string[];
+  executables: string[];
+  scripts: string[];
+  bundlerDetected: boolean;
+  hasNodeModules: boolean;
+}
+
 export interface ExtensionInfo {
   id: string;
   displayName: string;
   version: string;
   publisher: string;
+  publisherDisplayName?: string;
   description: string;
   installPath: string;
   isBuiltin: boolean;
   packageJSON: PackageJSON;
+  provenance?: ExtensionProvenance;
+  installedAt?: number;
+  isPreRelease?: boolean;
+  mainEntry?: string;
+  bundle?: BundleStats;
+  trustTier?: TrustTier;
   lastScanned?: Date;
   riskScore?: number;
   riskLevel?: RiskLevel;
@@ -36,22 +70,68 @@ export interface ExtensionInfo {
   communitySignals?: CommunityReputation[];
 }
 
+export type TrustTier =
+  | 'builtin'
+  | 'trusted-publisher'
+  | 'verified-established'
+  | 'verified'
+  | 'established'
+  | 'community'
+  | 'unlisted'
+  | 'unknown';
+
 export interface CommunityReputation {
   source: 'vscode-marketplace' | 'github';
   marketplaceFound?: boolean;
   repositoryFound?: boolean;
+  lookupError?: string;
   installs?: number;
   averageRating?: number;
   ratingCount?: number;
   latestVersion?: string;
   installedVersion?: string;
   updateAvailable?: boolean;
+  publisherVerified?: boolean;
+  publisherDomain?: string;
+  publisherDisplayName?: string;
+  releaseDate?: string;
+  lastUpdated?: string;
+  preview?: boolean;
+  sourceUrl?: string;
   stars?: number;
   openIssues?: number;
   archived?: boolean;
+  pushedAt?: string;
+  license?: string;
   repositoryUrl?: string;
   sentiment: 'positive' | 'mixed' | 'caution' | 'unknown';
   summary: string;
+}
+
+export type FindingSource =
+  | 'static'
+  | 'manifest'
+  | 'bundle'
+  | 'dependency'
+  | 'offline-db'
+  | 'osv'
+  | 'nvd'
+  | 'marketplace'
+  | 'github'
+  | 'provenance'
+  | 'scanner';
+
+export interface FindingReference {
+  label: string;
+  url: string;
+}
+
+export interface FindingPackageInfo {
+  name: string;
+  version: string;
+  declaredRange?: string;
+  installed: boolean;
+  fixedVersion?: string;
 }
 
 export interface SecurityFinding {
@@ -63,10 +143,19 @@ export interface SecurityFinding {
   description: string;
   evidence: string;
   recommendation: string;
+  confidence: number;
   cwe?: string;
   cveId?: string;
   location?: CodeLocation;
-  confidence: number;
+  locations?: CodeLocation[];
+  occurrences?: number;
+  source?: FindingSource;
+  references?: FindingReference[];
+  cvss?: { score: number; vector?: string; version?: string; source?: 'osv' | 'nvd' };
+  kev?: boolean;
+  package?: FindingPackageInfo;
+  /** Verified evidence (published CVE, malicious indicator). Never discounted by trust context. */
+  hard?: boolean;
 }
 
 export enum FindingType {
@@ -113,7 +202,9 @@ export enum FindingCategory {
   PERMISSIONS = 'permissions',
   TELEMETRY = 'telemetry',
   MALICIOUS_PATTERN = 'malicious-pattern',
-  REPUTATION = 'reputation'
+  REPUTATION = 'reputation',
+  PERSISTENCE = 'persistence',
+  IMPERSONATION = 'impersonation'
 }
 
 export interface ScanResult {
@@ -134,13 +225,35 @@ export interface RiskTypeContributions {
   reputation: number;
 }
 
+export interface FindingImpact {
+  findingId: string;
+  title: string;
+  type: FindingType;
+  severity: Severity;
+  confidence: number;
+  occurrences: number;
+  hard: boolean;
+  impact: number;
+}
+
 export interface RiskScoreBreakdown {
-  weightedFindingScore: number;
-  typeContributions: RiskTypeContributions;
-  characteristicsMultiplier: number;
-  categoryBonus: number;
-  preNormalizationScore: number;
+  model: 'beylim-v2';
+  topDriver?: FindingImpact;
+  topImpact: number;
+  additionalImpact: number;
+  additionalCount: number;
+  additionalCap: number;
+  aggregate: number;
+  combinationMultiplier: number;
+  combinationReasons: string[];
+  contextMultiplier: number;
+  contextReasons: string[];
+  contextSkippedReason?: string;
+  floor?: { value: number; reason: string };
+  preClampScore: number;
   finalScore: number;
+  typeContributions: RiskTypeContributions;
+  findingImpacts: FindingImpact[];
 }
 
 export interface ScanTrendSummary {
@@ -159,6 +272,7 @@ export interface ScanTrendSummary {
   unchangedRisk: number;
   newlyObserved: number;
   noLongerObserved: number;
+  movers?: Array<{ extensionId: string; displayName?: string; from: RiskLevel; to: RiskLevel; fromScore: number; toScore: number }>;
 }
 
 export interface ScanSummary {
@@ -186,7 +300,7 @@ export interface RuntimeEvent {
   extensionId: string;
   timestamp: Date;
   eventType: RuntimeEventType;
-  details: any;
+  details: Record<string, unknown>;
   riskScore: number;
 }
 
@@ -197,15 +311,6 @@ export enum RuntimeEventType {
   COMMAND_EXECUTION = 'command-execution',
   CREDENTIAL_ACCESS = 'credential-access',
   SUSPICIOUS_BEHAVIOR = 'suspicious-behavior'
-}
-
-export interface AIExtensionBehavior {
-  extensionId: string;
-  aiEndpoints: string[];
-  dataTransmitted: boolean;
-  promptInjectionDetected: boolean;
-  codeSharing: boolean;
-  riskLevel: RiskLevel;
 }
 
 export interface PolicyConfig {
@@ -233,4 +338,41 @@ export interface AuditReport {
   recommendations: string[];
   scanResults?: ScanResult[];
   trend?: ScanTrendSummary;
+}
+
+export const RISK_LEVEL_ORDER: RiskLevel[] = [
+  RiskLevel.CRITICAL,
+  RiskLevel.HIGH,
+  RiskLevel.MEDIUM,
+  RiskLevel.LOW,
+  RiskLevel.SAFE
+];
+
+export const SEVERITY_ORDER: Severity[] = [
+  Severity.CRITICAL,
+  Severity.HIGH,
+  Severity.MEDIUM,
+  Severity.LOW,
+  Severity.INFO
+];
+
+export function severityRank(severity: Severity | string): number {
+  switch (String(severity).toLowerCase()) {
+    case Severity.CRITICAL: return 0;
+    case Severity.HIGH: return 1;
+    case Severity.MEDIUM: return 2;
+    case Severity.LOW: return 3;
+    case Severity.INFO: return 4;
+    default: return 5;
+  }
+}
+
+export function riskRank(level: RiskLevel | string): number {
+  switch (String(level).toLowerCase()) {
+    case RiskLevel.CRITICAL: return 4;
+    case RiskLevel.HIGH: return 3;
+    case RiskLevel.MEDIUM: return 2;
+    case RiskLevel.LOW: return 1;
+    default: return 0;
+  }
 }

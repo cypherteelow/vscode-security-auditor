@@ -17,7 +17,8 @@ suite('Policy Management (E2E)', () => {
     const current = config.get<string[]>('blockedExtensions') || [];
     await config.update('blockedExtensions', [...current, 'test-publisher.test-extension-block'], vscode.ConfigurationTarget.Global);
 
-    const blocklist = config.get<string[]>('blockedExtensions') || [];
+    // A WorkspaceConfiguration is a snapshot; re-read it after the update.
+    const blocklist = vscode.workspace.getConfiguration('securityAuditor').get<string[]>('blockedExtensions') || [];
     assert.ok(
       blocklist.includes('test-publisher.test-extension-block'),
       'Extension should appear on the blocklist after adding via config'
@@ -49,7 +50,7 @@ suite('Policy Management (E2E)', () => {
     const current = config.get<string[]>('allowedExtensions') || [];
     await config.update('allowedExtensions', [...current, 'test-publisher.test-extension-allow'], vscode.ConfigurationTarget.Global);
 
-    const allowlist = config.get<string[]>('allowedExtensions') || [];
+    const allowlist = vscode.workspace.getConfiguration('securityAuditor').get<string[]>('allowedExtensions') || [];
     assert.ok(
       allowlist.includes('test-publisher.test-extension-allow'),
       'Extension should appear on the allowlist after adding via config'

@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" aria-label="BEYLIM VSC Scanner">
+  <g fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M2.2 6.2V3.8a1.6 1.6 0 0 1 1.6-1.6h2.4"/>
+    <path d="M17.8 2.2h2.4a1.6 1.6 0 0 1 1.6 1.6v2.4"/>
+    <path d="M21.8 17.8v2.4a1.6 1.6 0 0 1-1.6 1.6h-2.4"/>
+    <path d="M6.2 21.8H3.8a1.6 1.6 0 0 1-1.6-1.6v-2.4"/>
+  </g>
+  <g transform="translate(0.7 1.5) scale(0.01725)" fill="currentColor">
+    <path d="M598 139 845 486 799 554 837 609 743 751 682 723 754 607 719 554 760 489 597 264 370 595 579 929 539 993 282 591Z"/>
+    <path d="M507 749 593 711 679 749 593 787Z"/>
+    <path d="M573 847 691 793 809 847 691 901Z"/>
+    <path d="M632 985 809 894 986 985 809 1076Z"/>
+  </g>
+</svg>

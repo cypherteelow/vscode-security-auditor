@@ -1,565 +1,142 @@
 # BEYLIM VSC Scanner
 
-A security scanner for VS Code extensions — built for **individual developers** and **teams** alike. BEYLIM VSC Scanner detects CVEs, suspicious code patterns, over-privileged permissions, and behavioral anomalies in your installed extensions, helping you protect your environment, source code, credentials, and intellectual property.
+**Know what your VS Code extensions really do.**
 
-Whether you're a solo developer vetting your own extensions or a security team enforcing governance across an organization, BEYLIM gives you practical, evidence-based visibility and control.
+Every extension you install runs with your user's full permissions: it can spawn processes, read files, and talk to the network, and VS Code never asks. BEYLIM VSC Scanner audits the extensions you already have. It reads the code each one ships, checks its dependencies against OSV, NIST NVD and CISA KEV, verifies who published it and where it came from, and then explains, step by step, why it got the score it did.
 
-Learn more at [beylim.ca](https://beylim.ca/).
+Built for developers who want to know what is running inside their editor, and for teams that need allow/block governance and exportable evidence.
 
-## 🔒 Overview
+![BEYLIM VSC Scanner](media/beylim-scanner-banner.png)
 
-VS Code extensions operate with significant access to your workspace, files, credentials, and system resources. Most tools lack visibility into extension behavior, creating a growing attack surface in development environments. BEYLIM VSC Scanner provides practical, evidence-based security visibility for individual developers, engineering teams, and security teams.
+## What it checks
 
-## ✨ Features
-
-### 🔍 Multi-Layer Security Scanning
-BEYLIM uses four independent scanning layers so no threat class is missed:
-
-- **Static & Manifest Analysis** — scans installed extension code and `package.json` for obfuscation indicators (base64/eval/hex payloads), dangerous API combinations (network + credential access, terminal shell, debugger attachment), and over-privileged activation patterns that run regardless of workspace context.
-- **Live CVE Intelligence** — matches extension dependencies against the Open Source Vulnerability database (OSV) and optionally corroborates matches with NIST NVD for dual-source confidence, CVSS scores, and CWE classification. Configurable via `enableLiveCveChecks` and `enableNvdCrossCheck`.
-- **Behavioral Pattern Detection** — identifies suspicious runtime-oriented patterns that have no CVE entry yet: credential scraping on activation, data-assembly with remote exfiltration signals, dynamic code injection, and AI-service data transmission (OpenAI, Anthropic, and similar endpoints).
-- **Trust & Reputation Enrichment** — pulls VS Code Marketplace install/rating signals and optional GitHub repository health data (stars, open issues, last commit freshness) to add ecosystem context alongside hard technical evidence.
-
-### 📊 Explainable Risk Scoring
-Every extension receives a normalized 0–100 risk score with a full breakdown — not a black box:
-
-- Five finding types each carry a calibrated evidence weight: **CVE (1.6×)**, **Behavioral (1.3×)**, **Vulnerability (1.2×)**, **Over-Privileged (0.75×)**, **Reputation (0.5×)** — all configurable via `findingTypeWeights`.
-- Trusted publishers (Microsoft, GitHub, Red Hat, and others) receive a risk-score multiplier reduction tunable by `trustedVendorSensitivity` (strict / normal / lenient). Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79) and cannot reach CRITICAL on reputation or permission signals alone.
-- The Score Analysis panel in every extension detail view shows the exact weighted finding sum, characteristics multiplier, category bonus, and final score so every number is traceable.
-- Risk levels: **Safe** (0–19), **Low** (20–39), **Medium** (40–59), **High** (60–79), **Critical** (80–100).
-
-### 🖥️ Visual Extension Detail View
-Each extension opens a rich technical breakdown panel:
-
-- **Risk ring** with colour-coded risk level and score.
-- **Severity chip row** showing Critical / High / Medium / Low / Info finding counts at a glance.
-- **Score Analysis** panel with weighted-findings breakdown and per-type contribution bar chart.
-- **Community Intelligence** panel with side-by-side Marketplace and GitHub signal cards.
-- **Grouped finding cards** with severity badges, CVE advisory links, confidence indicators, and remediation guidance.
-- **Top score-contributor table** showing the highest-weighted findings driving the score.
-
-### 📈 Reports Center
-Six export formats covering every stakeholder need:
-
-| Format | Audience | Content |
+| Layer | What is examined | Source |
 |---|---|---|
-| Security Report (JSON) | Tooling / CI | Machine-readable full findings, registries, score breakdowns |
-| Security Report (Markdown) | Developers | Full findings with CVE, Vulnerability, Behavioral, Over-Privileged, Reputation sections |
-| Security Report (HTML) | Developers | Interactive visual report with the same five finding sections |
-| Executive View (Markdown) | Management | One-page risk snapshot, distribution table, recommendations |
-| Executive View (HTML) | Management | Styled one-page executive summary ready to share |
-| Extension Breakdown | Per-extension audit | Deep-dive for a single extension: score analysis, all five finding sections, trust assessment |
+| Shipped code | Every JavaScript/TypeScript and script file in the install folder, including `out/` and `dist/`. 40+ rules covering process execution, PowerShell evasion, download-and-execute, obfuscation, exfiltration channels (paste sites, chat webhooks, Tor), credential and browser-profile theft, wallet theft, persistence, keyloggers, AV tampering, AI provider usage and telemetry. | Local static analysis |
+| Dependencies | Installed `node_modules` versions (or declared ranges when bundled) against published advisories, including malicious-package records. CVSS, CWE and Known-Exploited status are corroborated. | [OSV.dev](https://osv.dev), [NIST NVD 2.0](https://nvd.nist.gov), [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog), offline baseline |
+| Manifest and bundle | Activation on every startup, install scripts, proposed APIs, debugger/terminal contributions, native add-ons, executables and scripts in the package. | Local |
+| Provenance | Marketplace vs sideloaded VSIX vs built-in, install date, pre-release flag, look-alike detection against well-known extensions. | VS Code's own install records |
+| Reputation | Publisher domain verification, installs, ratings, latest version and update gaps; repository stars, last push, archived state, license. | [VS Code Marketplace](https://marketplace.visualstudio.com), [GitHub](https://docs.github.com/rest) |
 
-All reports are managed from the **Dashboard → Reports Center** with search, format filtering, sort, archive, and delete.
+Only those five hosts are ever contacted. Lookups are cached locally with a time-to-live so repeated scans are fast and stay within rate limits. Optional API keys (NVD, GitHub) are stored in VS Code Secret Storage.
 
-### 🔐 Policy Enforcement & Governance
-- **Checklist-style Allow/Block Extension** commands — multi-select quick picks let you add or remove multiple extensions in one action.
-- **Blocklist precedence** — blocklist always overrides allowlist when both apply to the same extension, with no silent conflicts.
-- **Timed suppressions** — suppress validated false positives for a configurable duration; they expire automatically and are tracked in the settings-verification report.
-- **Risk threshold alerts** — configurable notifications when extensions reach HIGH or CRITICAL, including an alert when an allowlisted extension escalates in risk.
-- **Stale scan indicators** — tree view shows freshness status so you know when a result is based on outdated data.
+## How the score works (Risk Model v2)
 
-### 📊 Risk Trend View
-- Compare current scan scores against prior scans to see which extensions improved, worsened, or are newly high-risk.
-- Delta indicators show movement across the Critical / High / Medium / Low / Safe distribution.
+Every finding gets an **impact**:
 
-### 🔬 Settings Verification Report
-Run **Verify Settings Effectiveness** to get a runtime evidence report proving how your current configuration is influencing scanner behaviour — active weights, sensitivity level, trusted/untrusted average scores, and detailed-finding type filter status.
-
-### ⚙️ How Scanning Works Panel
-Open **How Scanning Works** from the Dashboard for a full rationale guide covering:
-- Why each scanning layer exists and what it uniquely catches.
-- How scores are calculated and why the weighted model beats binary pass/fail.
-- Recommended weight baselines and safe tuning guidance.
-- Your active settings and finding type filter in context.
-- Full glossary of every scanner term.
-
-## 🆕 What's New in 0.3.6
-
-- **Trusted vendor CRITICAL cap** — trusted publishers (Microsoft, GitHub, Red Hat, etc.) without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79). They cannot reach CRITICAL on over-privileged or reputation signals alone. Toggle with `securityAuditor.enableTrustedVendorScoring`.
-- **Category bonus scaling** — category bonuses are now scaled by the trust multiplier for trusted vendors, ensuring consistent risk reduction across all scoring components. Score Analysis math is always self-consistent.
-- **Checklist-style Allow/Block Extension** — multi-select quick picks replace the old single-action commands. Check to add, uncheck to remove, all in one step.
-- **All five risk level groups always visible** in the Scan Results tree, even when zero extensions fall in a group.
-- **All five finding type driver counts** (CVE, Vulnerability, Over-Privileged, Behavioral, Reputation) shown in tree view group descriptions and tooltips.
-- **Dedicated report sections for all five finding types** across JSON, Markdown, HTML, Executive, and Extension Breakdown formats.
-- **Expanded How Scanning Works panel** — full rationale guide covering why each scanning layer exists, what it uniquely catches, and how the scoring model is designed.
-- **`enableTrustedVendorScoring` setting** — new toggle to enable/disable all trusted vendor scoring reductions.
-
-## 📘 0.3 Deep Dive Guide
-
-For a full operator-level walkthrough of every new capability, including step-by-step usage and visual workflows, see:
-
-- `Docs/WHATS_NEW_0.3_DEEP_DIVE.md`
-
-```mermaid
-flowchart TD
-  A[Run Scan] --> B[Review Details / Breakdown]
-  B --> C[Apply Policy or Timed Suppression]
-  C --> D[Check Trend Delta]
-  D --> E[Export + Archive Reports]
+```
+impact = base(severity) × (0.55 + 0.45 × confidence) × type weight × occurrence factor
+base: CRITICAL 85 · HIGH 70 · MEDIUM 45 · LOW 22 · INFO 0
+type weights: CVE 1.0 · behavioral 1.0 · vulnerability 0.85 · capability 0.6 · reputation 0.6
 ```
 
-## 🚀 Getting Started
+Then, per extension:
 
-### Installation
+1. **Top driver.** The highest impact sets the score. Other findings add `impact × 0.35 × 0.65^(k−1)`, capped at +50% of the top driver. Ten LOW findings stay LOW.
+2. **Capability combinations** multiply the aggregate when they form an attack chain: network + secrets ×1.15, network + exec ×1.10, obfuscation + network/exec ×1.15, exfiltration channel + secrets ×1.20, persistence + exec ×1.10. Capped at ×1.35.
+3. **Context** applies only when there is no verified evidence (a HIGH+ CVE at ≥90% confidence, a CISA KEV entry, or a malicious-code indicator): trusted publisher ×0.75 (strict 0.90 / lenient 0.60), Marketplace-verified publisher with 100K+ installs ×0.85, sideloaded VSIX ×1.10, look-alike of a well-known extension ×1.10.
+4. **Floors.** CISA KEV → 90. Known malicious package → 90. Malicious-code indicator → 85. Installed dependency with a CRITICAL advisory → 80. Reputation-only findings are capped at 39.
+5. **Levels.** SAFE 0–19 · LOW 20–39 · MEDIUM 40–59 · HIGH 60–79 · CRITICAL 80–100.
 
-1. Open VSCode
-2. Go to Extensions (Ctrl+Shift+X)
-3. Search for "BEYLIM VSC Scanner"
-4. Click Install
+The detail panel, the reports and the **How Scanning Works** command all show this calculation for each extension, with the top driver named.
 
-### Quick Start
+## Interface
 
-1. After installation, the extension activates automatically
-2. Open the **BEYLIM VSC Scanner** view in the Explorer sidebar
-3. Click "Scan All Extensions" or run the command:
-   - Press `Ctrl+Shift+P` (Windows/Linux) or `Cmd+Shift+P` (Mac)
-   - Type "BEYLIM VSC Scanner: Scan All Extensions"
-4. Review the results in the BEYLIM VSC Scanner panel
+- **Overview** (sidebar): posture ring, counts by level, extensions needing attention, data-source status, trend since last scan, past reports and one-click exports. Follows your VS Code theme.
+- **Extensions** (sidebar tree): grouped by risk, publisher, trust tier or install source. Each extension expands to its findings, and each finding to the code locations that triggered it. Right-click for details, rescan, allow/block, suppress, open on Marketplace, open repository, reveal folder, export.
+- **Extension detail panel**: score waterfall, trust and provenance, Marketplace and repository cards, findings grouped by type with their impact, and an action toolbar.
+- **Status bar**: worst level at a glance; click for the Overview.
+- **Risk Trend**: stacked history of every scan, movers since the last one.
 
-## 🖼️ UI Preview
+## Reports
 
-```text
-Explorer Sidebar
-└─ BEYLIM VSC Scanner
-   ├─ Dashboard (webview)
-   │  ├─ Risk Snapshot cards
-   │  ├─ Reports Center
-   │  ├─ Security Settings actions
-    │  ├─ All Dashboard Actions selector
-    │  └─ How It Works panel
-   ├─ Scan Results
-   │  ├─ BLOCKLIST (top-level)
-   │  ├─ CRITICAL/HIGH/MEDIUM/LOW/SAFE groups
-   │  └─ ALLOWLIST subgroup under SAFE
-   └─ Quick Actions
+All formats are generated from the same model, so the numbers agree.
+
+| Format | Use |
+|---|---|
+| HTML | Standalone, printable, works offline in any browser |
+| Markdown | Tickets, wikis, pull requests |
+| JSON (schema v2) | Automation; includes per-extension breakdowns and the full finding list |
+| SARIF 2.1.0 | Code-scanning dashboards and security tooling |
+| CSV | One row per finding, for spreadsheets |
+| Executive summary | One page: posture, what to do, who needs action |
+| Extension breakdown | Everything about one extension |
+
+Every full report includes the CVE register with OSV/GHSA/NVD links, capability, behavioral and reputation registers, AI service usage, update gaps, changes since the last scan, policy posture, data-source status and the scoring methodology.
+
+## Getting started
+
+1. Install from the VSIX (`code --install-extension vscode-security-auditor-0.4.0.vsix`) or from source (`npm install && npm run compile`, then F5).
+2. The first scan starts a few seconds after VS Code opens. Open the **BEYLIM VSC Scanner** activity-bar icon to watch it.
+3. Optional but recommended: run **BEYLIM: Set NVD API Key** ([free key](https://nvd.nist.gov/developers/request-an-api-key)) and **BEYLIM: Set GitHub Token** so lookups are not throttled.
+
+## Commands
+
+All commands are under the **BEYLIM** category in the Command Palette.
+
+| Command | What it does |
+|---|---|
+| Scan All Extensions / Cancel Scan | Full scan with progress and cancellation |
+| Scan Specific Extension… / Rescan Extension | Scan a selection, or one extension bypassing the cache |
+| View Extension Details | Open the detail panel |
+| Show Security Report / Show Executive Summary / Show Extension Breakdown | Themed in-editor reports |
+| Export Report… / Export SARIF / Export CSV / Export Executive Summary… / Export Extension Breakdown… | Save to disk |
+| Allow / Block / Unblock / Remove from Allowlist | Policy lists (blocklist wins) |
+| Suppress Finding (Timed)… | Hide a finding for 7–365 days with a reason |
+| Group Results By… | Risk, publisher, trust tier, install source |
+| Open on Marketplace / Open Source Repository / Reveal Install Folder / Copy Extension ID | Navigation |
+| Show Risk Trend | Scan history |
+| How Scanning Works | The model, the rules, the sources, worked examples |
+| Verify Settings Effectiveness | Each setting checked against evidence from the last scan |
+| Set NVD API Key… / Set GitHub Token… / Clear Intelligence Cache | Data-source configuration |
+
+## Settings
+
+| Setting | Default | Notes |
+|---|---|---|
+| `securityAuditor.autoScanOnStartup` | `true` | Scan 5 s after startup |
+| `securityAuditor.scanInterval` | `3600000` | Rescan interval in ms (0 disables) |
+| `securityAuditor.riskThreshold` | `medium` | Minimum level for the post-scan alert |
+| `securityAuditor.alertOnHighRisk` | `true` | One notification per scan |
+| `securityAuditor.alertOnAllowlistedHighRisk` | `true` | Also alert for allowlisted HIGH/CRITICAL |
+| `securityAuditor.staleScanDays` | `3` | Mark older results as stale |
+| `securityAuditor.scanCacheMaxAgeMinutes` | `120` | Reuse unchanged results |
+| `securityAuditor.maxFilesPerExtension` | `800` | Entry point and `out/`/`dist/` first |
+| `securityAuditor.enableLiveCveChecks` | `true` | OSV.dev |
+| `securityAuditor.enableNvdCrossCheck` | `true` | NVD + KEV corroboration |
+| `securityAuditor.enableOnlineReputation` | `true` | Marketplace |
+| `securityAuditor.enableGitHubReputation` | `true` | GitHub |
+| `securityAuditor.enableAIMonitoring` | `true` | AI provider detection |
+| `securityAuditor.scanDevDependencies` | `false` | devDependencies are not shipped |
+| `securityAuditor.enableRuntimeMonitoring` | `false` | Activity log only; never alerts |
+| `securityAuditor.enableTrustedVendorScoring` | `true` | Bounded discount for routine findings |
+| `securityAuditor.trustedVendorSensitivity` | `normal` | strict ×0.90 · normal ×0.75 · lenient ×0.60 |
+| `securityAuditor.findingTypeWeights` | see above | 0–1.5 per type |
+| `securityAuditor.allowedExtensions` / `blockedExtensions` | `[]` | Policy lists |
+| `securityAuditor.suppressedFindings` | `{}` | Timed suppressions |
+| `securityAuditor.reportHistoryFolders` / `reportArchiveFolder` / `reportDetailedFindingTypes` | | Report management |
+
+## Limits
+
+- Static analysis sees the install folder; code downloaded at runtime is invisible to it.
+- VS Code does not attribute file or network activity to a specific extension, so runtime monitoring is an activity log, not attribution.
+- Dependency versions inferred from declared ranges (bundled extensions) are reported at lower confidence.
+- Reputation describes popularity and maintenance, not safety; it only ever reduces a score or raises it slightly within LOW.
+- VS Code does not allow one extension to disable another. Blocklisting records your decision; disable from the Extensions view.
+
+## Development
+
+```
+npm install
+npm run compile      # tsc
+npm test             # unit tests (node --test with a vscode mock)
+npm run test:e2e     # extension-host tests via @vscode/test-electron
+npm run lint
+npm run package      # builds the .vsix
 ```
 
-```mermaid
-flowchart LR
-  A[Discover Extensions] --> B[Static + Live CVE Scan (NVD Primary + OSV Corroboration)]
-  B --> C[Suppression + Cache Layer]
-  C --> D[Explainable Risk Scoring]
-  D --> E[Policy Evaluation]
-  E --> F[Tree + Dashboard Views]
-  F --> G[Reports + Trend View]
-```
+See [Docs/ARCHITECTURE.md](Docs/ARCHITECTURE.md) for the service layout and [release-notes/](release-notes/) for version history.
 
-## 📋 Commands
+## License
 
-Access all commands via Command Palette (`Ctrl+Shift+P` or `Cmd+Shift+P`):
-
-- **BEYLIM VSC Scanner: Scan All Extensions** - Scan all installed extensions
-- **BEYLIM VSC Scanner: Scan Specific Extension** - Scan a single extension
-- **BEYLIM VSC Scanner: Open Dashboard** - Focus the BEYLIM VSC Scanner sidebar UI
-- **BEYLIM VSC Scanner: Show Security Report** - Open visual in-editor security report panel
-- **BEYLIM VSC Scanner: Show Executive View** - Open one-page executive security summary
-- **BEYLIM VSC Scanner: Show Extension Breakdown** - Open one extension's full report panel
-- **BEYLIM VSC Scanner: Export Report** - Export report in multiple formats
-- **BEYLIM VSC Scanner: Export Executive View** - Save one-page executive security summary as HTML/Markdown
-- **BEYLIM VSC Scanner: Export Extension Breakdown** - Save one extension's detailed report
-- **BEYLIM VSC Scanner: Refresh Extension List** - Refresh the extension list
-- **BEYLIM VSC Scanner: View Extension Details** - Open visual technical breakdown with risk ring, community intelligence, and grouped findings
-- **BEYLIM VSC Scanner: Block Extension** - Open checklist to add or remove blocked extensions
-- **BEYLIM VSC Scanner: Allow Extension** - Open checklist to add or remove allowed extensions
-- **BEYLIM VSC Scanner: Show Risk Trend View** - View movement and deltas since prior scans
-- **BEYLIM VSC Scanner: Suppress Finding (Timed)** - Suppress validated false positives until expiry
-- **BEYLIM VSC Scanner: How Scanning Works** - Open a deep-dive explainer for pipeline, scoring logic, section scope, and glossary
-- **BEYLIM VSC Scanner: About BEYLIM** - Open product and platform information
-- **BEYLIM VSC Scanner: Verify Settings Effectiveness** - Open a runtime evidence report proving settings behavior from the latest scan
-- **BEYLIM VSC Scanner: Open Settings** - Open BEYLIM VSC Scanner settings
-
-## 🗂️ Reports Center
-
-Use the BEYLIM VSC Scanner Dashboard to manage report lifecycle in one place:
-
-- Open **BEYLIM VSC Scanner: Open Dashboard**
-- Go to **Reports Center**
-- Export new reports (JSON, Markdown, HTML, Executive View)
-- Manage past reports with actions:
-  - **Open**
-  - **Reveal**
-  - **Folder**
-  - **Archive**
-  - **Delete** (with confirmation)
-- Find reports quickly with built-in search, format filtering, and sorting
-
-## 🧭 What the Scanner Checks
-
-BEYLIM VSC Scanner classifies findings into five clear types:
-
-- **Known CVEs**: Dependency version matches a known vulnerable range with a CVE identifier.
-- **Vulnerabilities**: Risky dependency/security issues that may not have a CVE identifier.
-- **Over-Privileged**: Broad capabilities (for example always-active extension, terminal/debugger access).
-- **Reputation**: Marketplace and repository trust/freshness context.
-- **Behavioral/Suspicious Patterns**: Obfuscation, suspicious execution, credential access, or potential exfiltration indicators.
-
-### Trusted Vendor Handling
-
-- Extensions from trusted vendors and built-in extensions receive a trust adjustment to reduce false positives.
-- Trusted status does **not** suppress known CVE findings.
-- Risk score remains a prioritization signal; findings should be reviewed in context.
-
-## 🔄 Live Intelligence (How Data Stays Current)
-
-- **Live CVEs:** During each scan, dependency CVEs are checked with NVD as primary and OSV corroboration enabled by default.
-- **Community Signals:** During each scan, Marketplace and (optionally) GitHub metadata are refreshed.
-- **GitHub Repository Validation:** Extracts repository URLs from `repository`, `repository.repo`, `bugs.url`, and `homepage` fields in `package.json`. Supports `git+https://`, `git+ssh://`, `git@github.com:` SSH, and standard HTTPS URL formats. Reports specific HTTP errors (404 not found/private, 403 rate limit, 422 invalid path) instead of generic failure messages.
-- **Version Freshness:** Installed extension version is compared with latest Marketplace version when available.
-- **Built-in Extensions:** Some built-in VS Code components may not have Marketplace listings; this is expected.
-- **Important:** Community and popularity signals are supporting context, not proof of safety.
-
-## 🧠 How Scanning Works (Deep Dive + Glossary)
-
-Use command: **BEYLIM VSC Scanner: How Scanning Works** to open the in-product deep dive.
-
-The deep dive explains:
-
-- End-to-end scan stages from discovery to report generation
-- Why section counts can differ (extension risk counts vs finding severity counts vs filtered detailed findings)
-- Risk-score drivers and current active settings
-- Recommended baseline weight profile and tuning guidance
-- Full glossary for key security and scoring terms
-
-## ⚙️ Configuration
-
-Configure the extension via VSCode settings (`File > Preferences > Settings` or `Ctrl+,`):
-
-### General Settings
-
-```json
-{
-  // Auto-scan extensions on VSCode startup
-  "securityAuditor.autoScanOnStartup": true,
-  
-  // Scan interval in milliseconds (default: 1 hour)
-  "securityAuditor.scanInterval": 3600000,
-  
-  // Minimum risk level to trigger alerts
-  "securityAuditor.riskThreshold": "medium",
-  
-  // Show notifications for high-risk extensions
-  "securityAuditor.alertOnHighRisk": true,
-
-  // Alert if an allowlisted extension escalates to HIGH/CRITICAL
-  "securityAuditor.alertOnAllowlistedHighRisk": true,
-
-  // Mark results stale after this many days
-  "securityAuditor.staleScanDays": 3,
-
-  // Incremental cache max age (0 disables cache reuse)
-  "securityAuditor.scanCacheMaxAgeMinutes": 120,
-
-  // Trusted vendor sensitivity: strict | normal | lenient
-  "securityAuditor.trustedVendorSensitivity": "normal",
-
-  // Enable/disable trusted vendor scoring reductions and CRITICAL cap
-  "securityAuditor.enableTrustedVendorScoring": true
-}
-```
-
-### Monitoring Settings
-
-```json
-{
-  // Enable runtime behavioral monitoring
-  "securityAuditor.enableRuntimeMonitoring": true,
-  
-  // Monitor AI-powered extensions
-  "securityAuditor.enableAIMonitoring": true,
-
-  // Enable live CVE checks using NVD (primary) plus OSV corroboration
-  "securityAuditor.enableLiveCveChecks": true,
-
-  // Validate discovered CVEs against NIST NVD and mark dual-source corroboration
-  "securityAuditor.enableNvdCrossCheck": true,
-
-  // Query VS Code Marketplace for community trust signals
-  "securityAuditor.enableOnlineReputation": true,
-
-  // Include GitHub repository activity signal when repository URL is available
-  "securityAuditor.enableGitHubReputation": true
-}
-```
-
-### Policy Settings
-
-```json
-{
-  // Explicitly allowed extensions (bypass scanning)
-  "securityAuditor.allowedExtensions": [
-    "ms-vscode.cpptools",
-    "ms-python.python"
-  ],
-  
-  // Blocked extensions
-  "securityAuditor.blockedExtensions": [
-    "suspicious-publisher.extension-id"
-  ],
-
-  // Timed finding suppressions (false-positive control)
-  "securityAuditor.suppressedFindings": {
-    "publisher.extension": [
-      {
-        "findingId": "PKG_001",
-        "createdAt": "2026-03-08T14:00:00.000Z",
-        "expiresAt": "2026-04-07T14:00:00.000Z",
-        "reason": "Validated false positive"
-      }
-    ]
-  }
-}
-```
-
-### Report Settings
-
-```json
-{
-  // Additional folders to include in Dashboard > Past Reports
-  "securityAuditor.reportHistoryFolders": [
-    "C:\\SecurityReports",
-    "%USERPROFILE%\\Documents\\VSCodeSecurityReports"
-  ],
-
-  // Archive destination used by Dashboard > Archive action
-  "securityAuditor.reportArchiveFolder": "security-report-archive",
-
-  // Which finding types appear in detailed findings sections
-  // (summary totals remain unfiltered)
-  "securityAuditor.reportDetailedFindingTypes": [
-    "cve",
-    "vulnerability",
-    "over-privileged",
-    "reputation",
-    "behavioral"
-  ]
-}
-```
-
-### Risk Scoring Settings
-
-```json
-{
-  // Relative type importance in risk scoring (recommended baseline)
-  "securityAuditor.findingTypeWeights": {
-    "cve": 1.6,
-    "vulnerability": 1.2,
-    "overPrivileged": 0.75,
-    "reputation": 0.5,
-    "behavioral": 1.3
-  }
-}
-```
-
-- `reportHistoryFolders` supports absolute paths, relative paths, and environment variables.
-- Relative paths resolve from the first workspace folder.
-- There is no in-dashboard "pin folder" button; additional folders are set with `securityAuditor.reportHistoryFolders`.
-- `reportDetailedFindingTypes` controls only detailed tables/cards in report outputs.
-- `findingTypeWeights` adjusts score emphasis by finding type.
-
-## 🎯 Risk Levels
-
-Extensions are classified into five risk levels:
-
-Risk levels are based on finding drivers (for example CVEs, over-privileged permissions, vulnerabilities, and behavioral indicators), not only a single severity label.
-
-| Risk Level | Score Range | Description |
-|------------|-------------|-------------|
-| 🛡️ **SAFE** | 0-19 | No significant security concerns |
-| 🟢 **LOW** | 20-39 | Minor concerns, generally safe |
-| 🟡 **MEDIUM** | 40-59 | Moderate concerns, review recommended |
-| 🟠 **HIGH** | 60-79 | Significant concerns, careful review required |
-| 🔴 **CRITICAL** | 80-100 | Severe security risks, immediate action required |
-
-### Score Interpretation
-
-- Scores are normalized to `0..100` for prioritization.
-- Scoring reflects finding severity, confidence, risk type, and extension context.
-- The extension details view shows top weighted findings to explain major risk drivers.
-
-Trusted/built-in extensions get multiplier reductions, but severe findings (especially CVE/high-risk behavioral) can still produce HIGH/CRITICAL scores. Without those severe findings, trusted vendors are capped at HIGH (79) and cannot reach CRITICAL.
-
-## 🔍 Detection Categories
-
-The scanner detects security issues across multiple categories:
-
-### 🎭 Obfuscation
-- Base64 encoding/decoding
-- Hex-encoded strings
-- Dynamic code evaluation (`eval`, `Function`)
-- String obfuscation techniques
-- Minified or packed code
-
-### 🌐 Network Activity
-- HTTP/HTTPS requests
-- WebSocket connections
-- Communication with paste sites
-- Hardcoded IP addresses
-- Suspicious endpoints
-
-### 📁 File Access
-- File system operations
-- Access to sensitive directories (`.ssh`, `.aws`, credentials)
-- Home directory access
-- Unusual file permissions
-
-### ⚙️ Code Execution
-- Command execution
-- Shell access
-- Process spawning
-- Dynamic script loading
-
-### 🔑 Credential Access
-- Environment variable access
-- VSCode secret storage
-- Keychain/credential manager access
-- API keys and tokens
-
-### 🤖 AI Integration
-- OpenAI API usage
-- Code transmission patterns
-- Third-party AI services
-- Data sharing with AI platforms
-
-### ⚠️ Malicious Patterns
-- Cryptocurrency mining
-- Reverse shells/backdoors
-- Data exfiltration patterns
-- Known malware signatures
-
-### 📡 Telemetry
-- Analytics tracking
-- Telemetry reporters
-- Usage data collection
-
-## 📊 Understanding Findings
-
-Each security finding includes:
-
-- **Severity**: Critical, High, Medium, Low, or Info
-- **Category**: The type of security concern
-- **Description**: What was detected
-- **Evidence**: Specific code or patterns found
-- **Location**: File and line number (when applicable)
-- **Confidence**: How likely this is a real issue (0-100%)
-- **Recommendation**: Suggested actions
-
-## 🛠️ Use Cases
-
-### For Individual Developers
-- Audit your personal extensions before using them
-- Identify extensions that may access your credentials
-- Monitor which extensions communicate with external services
-- Make informed decisions about which extensions to trust
-- Stay ahead of newly discovered CVEs in your extension stack
-
-### For Security Teams
-- Establish centralized extension governance
-- Monitor extension usage across development teams
-- Enforce security policies with allow/block lists
-- Generate compliance reports
-- Detect rogue or malicious extensions
-
-### For Organizations
-- Maintain approved extension lists
-- Block high-risk extensions automatically
-- Flag extensions that transmit data to AI service endpoints
-- Audit extension permissions and capabilities
-- Generate executive security reports
-- Ensure compliance with company security policies
-
-## 📖 Best Practices
-
-### Regular Scanning
-- Enable auto-scan on startup
-- Perform manual scans after installing new extensions
-- Review findings weekly
-
-### Policy Management
-- Maintain an allowlist of vetted extensions
-- Block extensions with critical risk levels
-- Review and update policies regularly
-
-### Risk Assessment
-- Investigate all Critical and High-risk findings
-- Understand why an extension needs specific permissions
-- Look for alternative extensions with better security
-
-### Monitoring
-- Enable runtime monitoring for production use
-- Review anomaly detection alerts
-- Track changes in extension risk scores
-
-## 🔬 Technical Details
-
-### Scanning Methodology
-
-1. **Discovery Phase**: Enumerate all installed extensions and collect metadata
-2. **Static Analysis**: Scan extension code for suspicious patterns using regex and AST analysis
-3. **Dependency Analysis**: Check for known vulnerable or suspicious dependencies
-4. **Risk Calculation**: Calculate risk score based on findings, confidence, and extension characteristics
-5. **Policy Evaluation**: Check against allow/block lists and risk thresholds
-6. **Reporting**: Generate detailed findings with context and recommendations
-
-### Risk Scoring Algorithm
-
-Risk scores are calculated using:
-- **Finding Severity Weight**: Critical (25), High (15), Medium (8), Low (3), Info (1)
-- **Confidence Multiplier**: Each finding's confidence score (0–1)
-- **Finding Type Weight**: CVE (1.6), Behavioral (1.3), Vulnerability (1.2), Over-Privileged (0.75), Reputation (0.5) — configurable via `securityAuditor.findingTypeWeights`
-- **Characteristics Multiplier**: Built-in (× 0.5), trusted publisher (varies by `trustedVendorSensitivity`: strict 0.85, normal 0.7, lenient 0.6), pre-release 0.x (× 1.2)
-- **Category Bonuses**: Network + file access (+10), network + credentials (+15), repeated high-risk categories (+5 per additional). For trusted vendors, category bonuses are also scaled by the characteristics multiplier.
-- **Formula**: `finalScore = round(min(100, max(0, Σ(severity × confidence × typeWeight) × characteristicsMultiplier + scaledCategoryBonus)))`
-- **Trusted Vendor CRITICAL Cap**: Trusted vendors without CVEs or HIGH/CRITICAL behavioral findings are capped at HIGH (79) — they cannot reach CRITICAL on over-privileged or reputation signals alone. Toggle this behavior with `securityAuditor.enableTrustedVendorScoring`.
-
-### Performance Considerations
-
-- Static scanning is performed in the background
-- Runtime monitoring has minimal performance impact (<1% CPU)
-- Large extensions may take longer to scan
-- Results are cached to avoid redundant scans
-
-## ⚠️ Limitations
-
-- Cannot detect all types of malicious behavior
-- Some legitimate extensions may trigger false positives
-- Obfuscated code may evade detection
-- Runtime monitoring cannot capture all events
-- Cannot prevent extensions from executing (only alert/recommend)
-
-## 🐛 Troubleshooting
-
-### Scan Takes Too Long
-- Large extensions with many files take longer
-- Check if you have many extensions installed
-- Consider excluding builtin extensions from scans
-
-### False Positives
-- Some legitimate uses trigger security patterns
-- Use the allowlist for trusted extensions
-- Review the specific finding context
-
-### Extension Not Detected
-- Ensure the extension is installed and enabled
-- Try refreshing the extension list
-- Check VSCode's extension manager
-
-## 🤝 Contributing
-
-This extension is designed for individual developers and enterprise security monitoring. For issues, feature requests, or contributions, please refer to the project repository.
-
-## 📄 License
-
-See LICENSE file for details.
-
-## 🔗 Resources
-
-- [beylim.ca](https://beylim.ca/)
-- [VSCode Extension Security Best Practices](https://code.visualstudio.com/api/references/extension-manifest)
-- [OWASP Secure Coding Practices](https://owasp.org/www-project-secure-coding-practices-quick-reference-guide/)
-- [CWE - Common Weakness Enumeration](https://cwe.mitre.org/)
-
----
-
-**⚠️ Important**: This tool aids in identifying security risks but does not guarantee complete protection. Always exercise caution when installing extensions and follow your organization's security policies.
-
+See [LICENSE](LICENSE).

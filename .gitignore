@@ -2,6 +2,10 @@
 out/
 *.js
 *.js.map
+# Build and test scripts that must stay in the repo
+!esbuild.js
+!test-setup.js
+!__mocks__/vscode.js
 
 # Dependencies
 node_modules/
