@@ -6,6 +6,13 @@ All notable changes to the "BEYLIM VSC Scanner" extension will be documented in 
 
 - Reserved for upcoming changes.
 
+## [0.4.1] - 2026-12-26
+
+### Fixed
+
+- Online lookups (OSV, NVD, Marketplace, GitHub) failed with `Invalid IP address: undefined` on VS Code versions built on Node 20 or later, so scans silently fell back to the offline baseline. The address lookup now supports both the single-address and all-addresses forms, and still refuses private addresses.
+- The Rescan button in the extension detail panel no longer shows the literal text `$(sync)`.
+
 ## [0.4.0] - 2026-12-25
 
 ### Changed — scoring

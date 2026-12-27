@@ -71,7 +71,7 @@ class SecurityAuditor {
   private reportPanel: vscode.WebviewPanel | undefined;
 
   constructor(readonly context: vscode.ExtensionContext) {
-    this.version = String((context.extension.packageJSON as { version?: string }).version || '0.4.0');
+    this.version = String((context.extension.packageJSON as { version?: string }).version || '0.4.1');
     this.intel = new IntelServices(context.globalState, context.secrets);
     this.scanner = new StaticScannerService(context.extension.id, this.intel, this.discovery);
     this.reportGenerator = new ReportGeneratorService(this.riskAnalyzer);

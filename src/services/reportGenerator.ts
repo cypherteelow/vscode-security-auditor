@@ -266,7 +266,7 @@ export class ReportGeneratorService {
 
     return {
       generatedAt: report.generatedAt,
-      toolVersion: options.toolVersion || '0.4.0',
+      toolVersion: options.toolVersion || '0.4.1',
       theme: options.theme || 'standalone',
       rows,
       attention,
@@ -1314,7 +1314,7 @@ export class ReportGeneratorService {
     const info = scanResult.extensionInfo;
     const mode = options.theme || 'standalone';
     const body = `<div class="page">${this.renderExtensionDetailBody(scanResult, context)}
-  <div class="footer">Generated ${escapeHtml(formatDate(new Date()))} by ${TOOL_NAME} ${escapeHtml(options.toolVersion || '0.4.0')} · Risk model v2 · <a href="${TOOL_URL}">${TOOL_URL}</a></div>
+  <div class="footer">Generated ${escapeHtml(formatDate(new Date()))} by ${TOOL_NAME} ${escapeHtml(options.toolVersion || '0.4.1')} · Risk model v2 · <a href="${TOOL_URL}">${TOOL_URL}</a></div>
 </div>`;
     return htmlDocument({ title: `${info.displayName} — Security Breakdown`, body, mode });
   }

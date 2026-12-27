@@ -66,7 +66,7 @@ Every full report includes the CVE register with OSV/GHSA/NVD links, capability,
 
 ## Getting started
 
-1. Install from the VSIX (`code --install-extension vscode-security-auditor-0.4.0.vsix`) or from source (`npm install && npm run compile`, then F5).
+1. Install from the VSIX (`code --install-extension vscode-security-auditor-0.4.1.vsix`) or from source (`npm install && npm run compile`, then F5).
 2. The first scan starts a few seconds after VS Code opens. Open the **BEYLIM VSC Scanner** activity-bar icon to watch it.
 3. Optional but recommended: run **BEYLIM: Set NVD API Key** ([free key](https://nvd.nist.gov/developers/request-an-api-key)) and **BEYLIM: Set GitHub Token** so lookups are not throttled.
 

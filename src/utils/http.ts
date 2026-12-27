@@ -82,22 +82,29 @@ export function validateUrl(urlString: string): URL {
   return parsed;
 }
 
-function safeLookup(
-  hostname: string,
-  options: dns.LookupOptions,
-  callback: (err: NodeJS.ErrnoException | null, address: string, family: number) => void
-): void {
-  dns.lookup(hostname, { ...options, all: false }, (err, address, family) => {
+type LookupCallback = (err: NodeJS.ErrnoException | null, address: string | dns.LookupAddress[], family?: number) => void;
+
+/**
+ * DNS lookup that refuses private addresses. Node 20+ connects with `autoSelectFamily`, which asks
+ * for every address (`all: true`) and expects an array back; older callers expect a single address.
+ */
+export function safeLookup(hostname: string, options: dns.LookupOptions, callback: LookupCallback): void {
+  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
     if (err) {
-      callback(err, '', 4);
+      callback(err, options.all ? [] : '', 4);
       return;
     }
-    const resolved = typeof address === 'string' ? address : String(address);
-    if (isPrivateIP(resolved)) {
-      callback(new Error(`Blocked: "${hostname}" resolved to private address ${resolved}`), '', family as number);
+    const blocked = addresses.find(entry => isPrivateIP(entry.address));
+    if (blocked || addresses.length === 0) {
+      const reason = blocked ? `resolved to private address ${blocked.address}` : 'did not resolve to an address';
+      callback(new Error(`Blocked: "${hostname}" ${reason}`), options.all ? [] : '', 4);
       return;
     }
-    callback(null, resolved, family as number);
+    if (options.all) {
+      callback(null, addresses);
+    } else {
+      callback(null, addresses[0].address, addresses[0].family);
+    }
   });
 }
 

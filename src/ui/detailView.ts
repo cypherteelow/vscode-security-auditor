@@ -68,7 +68,7 @@ export class ExtensionDetailPanels {
     const body = this.reportGenerator.renderExtensionDetailBody(scanResult, context);
     const toolbar = `
 <div class="toolbar no-print">
-  <button class="btn" data-command="vscode-security-auditor.rescanExtension" data-arg="${escapeHtml(id)}">$(sync) Rescan</button>
+  <button class="btn" data-command="vscode-security-auditor.rescanExtension" data-arg="${escapeHtml(id)}">Rescan</button>
   ${options.isBlocked
     ? `<button class="btn secondary" data-command="vscode-security-auditor.unblockExtension" data-arg="${escapeHtml(id)}">Unblock</button>`
     : `<button class="btn secondary" data-command="vscode-security-auditor.blockExtension" data-arg="${escapeHtml(id)}">Block</button>`}
